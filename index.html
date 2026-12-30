@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>京东自营补货工作台 · 网页版</title>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 <style>
 :root{
   --nav-bg:#0b0f1a;--nav-bg2:#111726;--nav-line:rgba(255,255,255,.075);--nav-text:#9aa8bd;--nav-hi:#f8fafc;
@@ -38,6 +39,10 @@ body{margin:0;background:radial-gradient(circle at 0% 0%,rgba(99,102,241,.045),t
 .tab.active:before{content:'';position:absolute;left:12px;right:12px;bottom:0;height:2px;border-radius:2px 2px 0 0;background:#818cf8}
 .tab.active svg{color:#a5b4fc;opacity:1}
 .snap-pill{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 10px;border-radius:7px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.09);color:#cbd5e1;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cloud-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:7px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.11);color:#cbd5e1;font-size:11px;white-space:nowrap;cursor:pointer;font-family:inherit}
+.cloud-pill.on{background:rgba(16,185,129,.14);border-color:rgba(16,185,129,.35);color:#6ee7b7}
+.cloud-pill.warn{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.35);color:#fcd34d}
+.cloud-pill i{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block}
 .dot-live{width:6px;height:6px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.14);flex:none}
 .top-actions{gap:8px;flex:none}
 .topbar .v-div{background:rgba(255,255,255,.14);margin:0 2px}
@@ -561,6 +566,7 @@ code{background:var(--gray-bg);padding:1px 5px;border-radius:4px;font-size:11px}
   </div>
   <div class="top-actions">
     <div class="snap-pill"><i class="dot-live"></i><span id="snapshotTag">网页版 · 请导入当期京东总表</span></div>
+    <button class="cloud-pill warn" id="cloudBadge" type="button" title="云端协同状态，点击打开维护库"><i></i><span id="cloudBadgeTxt">未登录 · 仅本地</span></button>
     <button class="nav-help" id="btnHelp" title="查看口径说明与补货逻辑" aria-label="查看解释说明">?</button>
     <span class="v-div"></span>
     <input type="file" id="fileImport" accept=".csv,.xlsx" hidden>
@@ -814,7 +820,7 @@ code{background:var(--gray-bg);padding:1px 5px;border-radius:4px;font-size:11px}
   <div class="modal-mask" id="maintMask"></div>
   <div class="logic-dialog" style="width:min(820px,96vw)">
     <div class="logic-hd">
-      <div><div class="t">本地维护库 · 备份与协同</div><div class="s">维护信息与导入总表分离，可 GitHub 云同步、导出带走、按版本回滚</div></div>
+      <div><div class="t">本地维护库 · 备份与协同</div><div class="s">登录后报表与人工维护自动上云共享，也可导出 JSON 离线交接、按版本回滚</div></div>
       <button class="btn" id="btnMaintClose" title="关闭">✕</button>
     </div>
     <div class="logic-body" id="maintModalBody"></div>
@@ -823,6 +829,7 @@ code{background:var(--gray-bg);padding:1px 5px;border-radius:4px;font-size:11px}
 <div id="dropOverlay"><div class="drop-box"><div class="t">松手导入</div><div class="s">.xlsx / .csv / .json · 自动识别快照 / 商品台账 / 条形码池 / SKU 参数表 / 维护库</div></div></div>
 <div id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="data.js"></script>
 <script src="barcode.js"></script>
 <script src="special.js"></script>
@@ -833,7 +840,7 @@ code{background:var(--gray-bg);padding:1px 5px;border-radius:4px;font-size:11px}
 var CORE_DEFAULT = '上海,广州,北京,德州,武汉,西安,成都,沈阳';
 var B_STANDALONE = '苏州补货B';
 var NUM_FIELDS = ['商品价格','全国采购价','库存件数','现货库存','可用库存','可订购库存','已锁定','订单预占','不可售','采购未到货','内配在途库存','内配入','内配出','近7日出库商品件数','近14日出库商品件数','近28日出库商品件数','近30日出库商品件数','近7日收货地商品件数','近14日收货地商品件数','近28日收货地商品件数','近30日收货地商品件数','7日有货天数','28日有货天数','预计可售天数','PV现货率','近7日采购下单件数','近28日采购下单件数','近7日采购入库件数','近28日采购入库件数'];
-var RAW = [], SPECIAL_RAW = [], COMPUTED = [], BY_SKU = {}, SKUS = [], PARAM_MAP = {}, VIEW = 'overview', PAGE = 1, SORT_KEY = '', SORT_DIR = -1;
+var RAW = [], SPECIAL_RAW = [], LAST_IMPORT_ROWS = [], COMPUTED = [], BY_SKU = {}, SKUS = [], PARAM_MAP = {}, VIEW = 'overview', PAGE = 1, SORT_KEY = '', SORT_DIR = -1;
 var OV_CAT = '', WH_MODE = 'all', ALLOC_MODE = 'sku', B_SHOW_MEMBERS = true;
 var SECTION = 'overview', ALERT_MODE = 'all', IDLE_MODE = 'wh', IDLE_KIND = 'all';
 var REP_FIELDS = 'review', REP_SORT = 'priority', REP_ONLY_QTY = true, REP_URGENT_ONLY = false, REP_ALL_COUNT = 0;
@@ -1062,6 +1069,7 @@ function applyImport(rows, kind){
     var gone=beforeSkus.filter(function(s){return !newSet[s];}).length;
     var kept=Object.keys(CAT_LOCAL).filter(function(s){return newSet[s];}).length;
     toast('已加载新报表 '+fmt(rows.length)+' 行（'+(rows[0]['时间']||'无时间')+'）· 本地维护沿用 '+fmt(kept)+' 条'+(added?' · 新增 SKU '+fmt(added):'')+(gone?' · 旧 SKU '+fmt(gone)+'（维护暂留，回归即恢复）':'')+' · 导入前快照已留存，可在「维护库 → 变更历史」回滚');
+    wbAutoPushReport(rows);
   } else throw new Error('未识别文件类型：需含 SKU+RDC（快照）、SKU+本地编码/本地供应商/条形码（商品档案）、条形码+状态（条形码池）、维护库 JSON 或 SKU+参数列（参数表）');
   MAINT_ACT='';
 }
@@ -1106,6 +1114,7 @@ function normRow(r){
   return o;
 }
 function loadRows(rows){
+  LAST_IMPORT_ROWS=rows||[];
   var dropNation=0, dropOff=0, keep=[], special=[];
   rows.forEach(function(r){
     if(isVirtualWh(r.RDC)){dropNation++;return;}
@@ -1679,7 +1688,7 @@ function ghMergeRemote(o){
     persistFieldStore();
   }
   recalc(); render();
-  toast('已合并 GitHub 维护：新增 '+fmt(added)+' 个 SKU、补齐 '+fmt(filled)+' 个 SKU 的空字段（本地已有值优先）；合并前状态已留痕');
+  toast('已合并云端维护：新增 '+fmt(added)+' 个 SKU、补齐 '+fmt(filled)+' 个 SKU 的空字段（本地已有值优先）；合并前状态已留痕');
 }
 function ghPull(mode){
   var g=GH_SYNC;
@@ -1695,6 +1704,245 @@ function ghPull(mode){
     if(document.getElementById('maintModal').classList.contains('show'))renderMaintModal();
   }).catch(function(e){toast('拉取失败：'+(e&&e.message||e));});
 }
+/* ===== WorkBuddy 云同步：云数据库直连，国内免梯子，登录后多人共用 ===== */
+var WB_CLOUD_CFG={endpoint:'https://jd-replenish-57688.app.workbuddy.host',oauthRelayBaseUrl:'https://www.workbuddy.cn/v2/as/genie-baas/oauth',publishableKey:'wbpk_4JWyw47E10K79pNSeDUq4p_jRldGE3izSHCROSX5byDdt41xsIo6sfa'};
+var WB_CLOUD=null, WB_USER=null, WB_BUSY=false;
+function wbInitCloud(){
+  if(WB_CLOUD||!window.WorkBuddyCloud||!window.WorkBuddyCloud.createWorkBuddyCloud) return WB_CLOUD;
+  try{WB_CLOUD=window.WorkBuddyCloud.createWorkBuddyCloud(WB_CLOUD_CFG);}catch(e){}
+  return WB_CLOUD;
+}
+function wbSession(){
+  var c=wbInitCloud(); if(!c) return Promise.resolve(null);
+  return c.auth.getSession().then(function(r){return (r&&!r.error&&r.data)?r.data:null;}).catch(function(){return null;});
+}
+function wbNeedLogin(){toast('请先点「使用 WorkBuddy 登录」，再同步维护库');return null;}
+function wbLogin(){
+  var c=wbInitCloud(); if(!c){toast('云端组件未加载，请检查网络后刷新页面');return;}
+  var back=new URL(location.href); back.pathname='/';
+  ['code','state','provider'].forEach(function(k){back.searchParams.delete(k);});
+  c.auth.signInWithOAuth({provider:'workbuddy',redirectTo:back.toString()}).then(function(r){
+    if(r&&r.error) throw new Error(r.error.message||'登录发起失败');
+    if(r&&r.data&&r.data.url) location.assign(r.data.url); else toast('未获取到登录地址');
+  }).catch(function(e){toast('登录失败：'+(e&&e.message||e));});
+}
+function wbRestoreAuth(){
+  var c=wbInitCloud(); if(!c){wbCloudBadge('云端组件未加载','warn');return Promise.resolve(null);}
+  var q=new URLSearchParams(location.search);
+  if(q.has('code')||q.has('error')){
+    if(q.get('provider')!=='workbuddy') return Promise.resolve(null);
+    return c.auth.handleWorkBuddyCallback().then(function(r){
+      var u=new URL(location.href);
+      ['code','state','provider'].forEach(function(k){u.searchParams.delete(k);});
+      history.replaceState(null,'',u.pathname+u.search+u.hash);
+      if(r&&r.error) toast('登录失败：'+(r.error.message||''));
+      WB_USER=(r&&r.data&&(r.data.user||(r.data.session&&r.data.session.user)))||null;
+      if(WB_USER) toast('已登录：'+(WB_USER.name||WB_USER.email||'WorkBuddy 用户')+'，正在自动同步云端数据…');
+      return wbSession().then(function(s){WB_USER=(s&&s.user)||WB_USER;return wbSyncAll({first:true});});
+    }).catch(function(e){toast('登录回调失败：'+(e&&e.message||e));return null;});
+  }
+  return wbSession().then(function(s){
+    WB_USER=(s&&s.user)||null;
+    if(!WB_USER){wbCloudBadge('未登录 · 仅本地','warn');return null;}
+    return wbSyncAll({first:true});
+  });
+}
+function wbReadRemote(){
+  var c=wbInitCloud(); if(!c) return Promise.reject(new Error('云端组件未加载'));
+  return c.database.from('maintenance_library').select('*').eq('id','main').maybeSingle().then(function(r){
+    if(r.error) throw new Error(r.error.message||'云端读取失败');
+    return r.data||null;
+  });
+}
+function wbPush(quiet){
+  if(WB_BUSY) return;
+  var c=wbInitCloud(); if(!c) return;
+  wbSession().then(function(s){
+    if(!s) return wbNeedLogin();
+    WB_USER=s.user||null; WB_BUSY=true; if(!quiet) toast('正在连接云端…');
+    snapshotMaint('推送云端前',true);
+    var lib=ghLib();
+    return wbReadRemote().then(function(rem){
+      if(rem&&JSON.stringify(rem.payload)===JSON.stringify(lib)){
+        WB_SYNC_STATE.maintRev=Number(rem.revision||1);
+        if(!quiet) toast('云端已是最新维护库，无需推送');
+        return;
+      }
+      var who=wbWho();
+      if(rem){
+        var rev=Number(rem.revision||1);
+        return c.database.from('maintenance_library')
+          .update({payload:lib,revision:rev+1,updated_at:new Date().toISOString(),updated_by:who})
+          .eq('id','main').eq('revision',rev).select().then(function(r){
+            if(r.error) throw new Error(r.error.message||'云端写入失败');
+            if(!r.data||!r.data.length) throw new Error('云端已被他人更新，请先点「合并拉取」再推送');
+            WB_SYNC_STATE.maintRev=rev+1;
+            if(!quiet) toast('已推送到云端：'+fmt(Object.keys(lib.catalog.overrides||{}).length)+' 条维护 · 版本 '+(rev+1));
+          });
+      }
+      return c.database.from('maintenance_library')
+        .insert({id:'main',payload:lib,revision:1,updated_by:who})
+        .select().then(function(r){
+          if(r.error) throw new Error(r.error.message||'云端创建失败');
+          WB_SYNC_STATE.maintRev=1;
+          if(!quiet) toast('已创建云端维护库：'+fmt(Object.keys(lib.catalog.overrides||{}).length)+' 条维护');
+        });
+    });
+  }).catch(function(e){if(!quiet) toast('云端推送失败：'+(e&&e.message||e));})
+    .then(function(){WB_BUSY=false;wbCloudBadge(WB_USER?'云端已同步 · '+(wbWho()||'已登录'):'未登录 · 仅本地',WB_USER?'on':'warn');if(document.getElementById('maintModal').classList.contains('show'))renderMaintModal();});
+}
+function wbPull(mode){
+  if(WB_BUSY) return;
+  var c=wbInitCloud(); if(!c) return;
+  wbSession().then(function(s){
+    if(!s) return wbNeedLogin();
+    WB_USER=s.user||null; WB_BUSY=true; toast('正在读取云端…');
+    return wbReadRemote().then(function(rem){
+      if(!rem||!rem.payload){toast('云端还没有维护库，请先导入维护库 JSON 后点「推送到云端」');return;}
+      var o=rem.payload;
+      if(!o||o.kind!=='jd_reb_maintenance_library'||!o.catalog) throw new Error('云端数据不是有效维护库');
+      if(mode==='merge') ghMergeRemote(o); else importMaintLibrary(o);
+      WB_SYNC_STATE.maintRev=Number(rem.revision||1);
+      toast('已从云端'+(mode==='merge'?'合并':'覆盖')+'拉取：'+fmt(Object.keys(o.catalog.overrides||{}).length)+' 条维护 · 版本 '+(rem.revision||1)+(rem.updated_at?' · '+String(rem.updated_at).slice(0,16).replace('T',' '):''));
+    });
+  }).catch(function(e){toast('云端拉取失败：'+(e&&e.message||e));})
+    .then(function(){WB_BUSY=false;if(document.getElementById('maintModal').classList.contains('show'))renderMaintModal();});
+}
+/* ===== 自动双向同步：报表 + 人工维护统一进云端，登录后自动拉取、改动自动推送 ===== */
+var WB_SYNC_STATE={reportRev:0,maintRev:0,ready:false,lastSync:'',pollTimer:null,pushMaintTimer:null,pushReportTimer:null};
+function wbCloudBadge(txt,cls){
+  var b=document.getElementById('cloudBadge'), t=document.getElementById('cloudBadgeTxt');
+  if(!b||!t) return;
+  t.textContent=txt; b.className='cloud-pill'+(cls?' '+cls:'');
+}
+function wbWho(){return (WB_USER&&(WB_USER.name||WB_USER.email))||'';}
+function rowsToCsv(rows){
+  var heads=[], seen={};
+  (rows||[]).forEach(function(r){Object.keys(r||{}).forEach(function(k){if(k.charAt(0)!=='_'&&!seen[k]){seen[k]=1;heads.push(k);}});});
+  var cell=function(v){var s=String(v==null?'':v);return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  var out=[heads.map(cell).join(',')];
+  (rows||[]).forEach(function(r){out.push(heads.map(function(h){return cell(r[h]);}).join(','));});
+  return out.join('\n');
+}
+function wbReadReport(){
+  var c=wbInitCloud(); if(!c) return Promise.reject(new Error('云端组件未加载'));
+  return c.database.from('report_data').select('*').eq('id','main').maybeSingle().then(function(r){
+    if(r.error) throw new Error(r.error.message||'云端报表读取失败');
+    return r.data||null;
+  });
+}
+function wbApplyReport(csv, rev, by){
+  var rows=parseCSV(csv||'');
+  if(!rows.length||rows[0].SKU===undefined||rows[0].RDC===undefined) throw new Error('云端报表格式无效');
+  loadRows(rows); SNAP_IS_BUILTIN=false; syncRestoreBtn();
+  var tag=document.getElementById('snapshotTag');
+  if(tag) tag.textContent+=' · 云端共享'+(by?'（'+by+'）':'');
+  WB_SYNC_STATE.reportRev=Number(rev||1);
+  render();
+}
+function wbPushReport(rows, quiet){
+  if(!WB_USER||!rows||!rows.length) return Promise.resolve(null);
+  var c=wbInitCloud(); if(!c) return Promise.resolve(null);
+  var csv=rowsToCsv(rows);
+  wbCloudBadge('云端同步中…','');
+  return wbReadReport().then(function(rem){
+    var who=wbWho();
+    function write(rev){
+      return c.database.from('report_data')
+        .update({csv_text:csv,row_count:rows.length,revision:rev+1,updated_at:new Date().toISOString(),updated_by:who})
+        .eq('id','main').eq('revision',rev).select().then(function(r){
+          if(r.error) throw new Error(r.error.message||'云端报表写入失败');
+          if(!r.data||!r.data.length) return null;
+          WB_SYNC_STATE.reportRev=rev+1;
+          if(!quiet) toast('已同步报表到云端：'+fmt(rows.length)+' 行 · 同事打开即可看到');
+          return rev+1;
+        });
+    }
+    if(rem){
+      var rev=Number(rem.revision||1);
+      return write(rev).then(function(v){return v||wbReadReport().then(function(fresh){return fresh?write(Number(fresh.revision||1)):null;});});
+    }
+    return c.database.from('report_data')
+      .insert({id:'main',csv_text:csv,row_count:rows.length,revision:1,updated_by:who})
+      .select().then(function(r){
+        if(r.error) throw new Error(r.error.message||'云端报表创建失败');
+        WB_SYNC_STATE.reportRev=1;
+        if(!quiet) toast('已同步报表到云端：'+fmt(rows.length)+' 行 · 同事打开即可看到');
+        return 1;
+      });
+  }).catch(function(e){if(!quiet) toast('报表同步失败：'+(e&&e.message||e));return null;})
+    .then(function(rev){wbCloudBadge('云端已同步 · '+wbWho(),'on');return rev;});
+}
+function wbAutoPushReport(rows){
+  if(!WB_USER||!WB_SYNC_STATE.ready) return;
+  clearTimeout(WB_SYNC_STATE.pushReportTimer);
+  WB_SYNC_STATE.pushReportTimer=setTimeout(function(){wbPushReport(rows,true);},400);
+}
+function wbAutoPushMaint(){
+  if(!WB_USER||!WB_SYNC_STATE.ready) return;
+  clearTimeout(WB_SYNC_STATE.pushMaintTimer);
+  WB_SYNC_STATE.pushMaintTimer=setTimeout(function(){wbPush(true);},1500);
+}
+function wbSyncAll(opts){
+  opts=opts||{};
+  var c=wbInitCloud(); if(!c){wbCloudBadge('云端组件未加载','warn');return Promise.resolve(null);}
+  return wbSession().then(function(s){
+    if(!s){WB_USER=null;WB_SYNC_STATE.ready=false;wbCloudBadge('未登录 · 仅本地','warn');return null;}
+    WB_USER=s.user||null; wbCloudBadge('云端同步中…','');
+    return Promise.all([wbReadReport(),wbReadRemote()]).then(function(res){
+      var remR=res[0], remM=res[1], changed=false;
+      /* 报表：云端有就加载（导入方推送后，其他人打开自动看到）；本地有而云端空则自动上传 */
+      if(remR&&remR.csv_text){
+        if(!RAW.length||Number(remR.revision||1)!==WB_SYNC_STATE.reportRev){
+          try{wbApplyReport(remR.csv_text,remR.revision,remR.updated_by);changed=true;}
+          catch(e){toast('云端报表加载失败：'+(e&&e.message||e));}
+        }
+      } else if(RAW.length){
+        return wbPushReport(LAST_IMPORT_ROWS.length?LAST_IMPORT_ROWS:RAW,true).then(function(){return remM;}).then(function(m){return {remM:m,changed:changed};});
+      }
+      return {remM:remM,changed:changed};
+    }).then(function(ctx){
+      var remM=ctx.remM, changed=ctx.changed;
+      /* 维护库：云端为共享基线，有差异则以云端为准覆盖本地（覆盖前自动留快照可回滚） */
+      if(remM&&remM.payload&&remM.payload.kind==='jd_reb_maintenance_library'){
+        var o=remM.payload, cur=currentMaintSnap();
+        if(JSON.stringify(cur.overrides||{})!==JSON.stringify(o.catalog.overrides||{})||JSON.stringify(cur.upcPool||[])!==JSON.stringify(o.catalog.upcPool||[])){
+          snapshotMaint('云端同步覆盖前',true);
+          importMaintLibrary(o);
+          changed=true;
+        }
+        WB_SYNC_STATE.maintRev=Number(remM.revision||1);
+      } else if(Object.keys(CAT_LOCAL).length||CAT_POOL.length){
+        return wbPush(true).then(function(){return changed;});
+      }
+      return changed;
+    }).then(function(changed){
+      WB_SYNC_STATE.ready=true; WB_SYNC_STATE.lastSync=nowStr();
+      wbCloudBadge('云端已同步 · '+(wbWho()||'已登录'),'on');
+      if(opts.first&&changed) toast('已从云端同步报表与维护库，团队数据已就绪');
+      render();
+      if(document.getElementById('maintModal').classList.contains('show'))renderMaintModal();
+      return true;
+    });
+  }).catch(function(e){
+    wbCloudBadge('云端连接异常','warn');
+    if(opts.first) toast('云端自动同步失败：'+(e&&e.message||e));
+    return null;
+  });
+}
+function wbPollCloud(){
+  if(!WB_USER||!WB_SYNC_STATE.ready||WB_BUSY) return;
+  var c=wbInitCloud(); if(!c) return;
+  Promise.all([
+    c.database.from('report_data').select('id,revision,updated_at').eq('id','main').maybeSingle(),
+    c.database.from('maintenance_library').select('id,revision,updated_at').eq('id','main').maybeSingle()
+  ]).then(function(res){
+    var r=(res[0]&&res[0].data)||null, m=(res[1]&&res[1].data)||null;
+    var rDiff=r&&Number(r.revision||1)!==WB_SYNC_STATE.reportRev;
+    var mDiff=m&&Number(m.revision||1)!==WB_SYNC_STATE.maintRev;
+    if(rDiff||mDiff) wbSyncAll({first:false});
+  }).catch(function(){});
+}
 function saveCatalog(act){
   try{
     /* 内存中的派生视图统一回写为人工维护增量，调用方无需区分模型 */
@@ -1703,7 +1951,7 @@ function saveCatalog(act){
     Object.keys(CAT_LOCAL).forEach(function(sku){if(hasLocal(CAT_LOCAL[sku]))overrides[sku]=CAT_LOCAL[sku];});
     localStorage.setItem(CAT_STORE,JSON.stringify({version:7,overrides:overrides,upcPool:CAT_POOL}));
     localStorage.setItem(CAT_TRASH_STORE,JSON.stringify(CAT_TRASH.slice(0,200)));
-    if(!CAT_SAVE_SILENT) snapshotMaint(act||MAINT_ACT||'维护更新');
+    if(!CAT_SAVE_SILENT){snapshotMaint(act||MAINT_ACT||'维护更新');wbAutoPushMaint();}
   }
   catch(e){toast('本地保存失败：浏览器存储空间不足');}
 }
@@ -2068,8 +2316,19 @@ function renderMaintModal(){
     +'<button class="btn" id="btnMaintImport">导入维护库 JSON（换浏览器 / 合并同事维护）</button>'
     +'<button class="btn" id="btnMaintHistClear" title="仅清空变更历史缓存，不影响已保存的人工维护信息">清理历史缓存</button>'
     +'<span class="hint" style="margin:0">覆盖导入前自动留存当前状态，可回滚</span></div>';
+  var wb='<div class="gh-box" style="margin-bottom:12px">'
+    +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin-bottom:8px">WorkBuddy 云同步（自动双向 · 国内直连 · 团队共用）</div>'
+    +'<div class="gh-ops">'
+    +'<button class="btn'+(WB_USER?'':' primary')+'" id="btnWbLogin" type="button">'+(WB_USER?'已登录：'+esc(WB_USER.name||WB_USER.email||'WorkBuddy 用户')+'（切换账号）':'使用 WorkBuddy 登录')+'</button>'
+    +'<button class="btn primary" id="btnWbPush" type="button">立即推送到云端</button>'
+    +'<button class="btn" id="btnWbPullMerge" type="button">合并拉取（本地优先）</button>'
+    +'<button class="btn" id="btnWbPullReplace" type="button">从云端拉取（覆盖本地）</button>'
+    +'</div>'
+    +'<div class="gh-tip"><b>自动流通（无需手动点按钮）：</b>登录后自动把云端当期报表 + 人工维护拉到本机；你导入新报表或维护了 SKU，会自动推送到云端；其他已登录同事打开网页或停留时自动收到更新（约 20 秒轮询）。<br>'
+    +'<b>首次迁移：</b>在旧工作台「导出维护库 JSON」，此处「导入维护库 JSON」，随后点「立即推送到云端」一次即可；之后全自动。<br>'
+    +'<b>安全：</b>报表与人工维护仅对已登录 WorkBuddy 用户开放，无需 GitHub Token、无需梯子；离线仍可用「导出 / 导入维护库 JSON」交接。</div></div>';
   var gh='<div class="gh-box">'
-    +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin-bottom:8px">GitHub 云同步（纯前端直连 · 不需要连接器 / 服务器）</div>'
+    +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin-bottom:8px">GitHub 云同步（备用 · 海外/异地备份）</div>'
     +'<div class="gh-grid">'
     +'<label>仓库 owner/repo（建议私有）<input type="text" id="ghOwnerRepo" placeholder="例如 zhangsan/jd-replenish-maint" value="'+esc((GH_SYNC.owner||'')+(GH_SYNC.repo?'/'+GH_SYNC.repo:''))+'"></label>'
     +'<label>分支<input type="text" id="ghBranch" value="'+esc(GH_SYNC.branch||'main')+'"></label>'
@@ -2096,9 +2355,9 @@ function renderMaintModal(){
     ? '<table class="dup-table" style="margin-top:8px"><colgroup><col style="width:24%"><col style="width:36%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>时间</th><th>动作</th><th class="num">维护条数</th><th>恢复</th></tr></thead><tbody>'+histRows+'</tbody></table>'
     : '<div class="lg-note">暂无变更历史，做过一次维护或导入后会自动留痕。</div>';
   var coop='<div class="dup-note"><b>离线文件交接（不联网也可）：</b>① 点「导出维护库 JSON」，把文件放共享盘 / 企微；② 同事打开工作台后点「导入维护库 JSON」继承全部本地维护；③ 谁改完重新导出覆盖主文件（建议文件名带日期便于追溯）。<br>'
-    +'<b>换浏览器 / 换电脑：</b>维护信息只保存在当前浏览器本地，换浏览器或清缓存前先从 GitHub 拉取或导出维护库，新环境导入即恢复。<br>'
+    +'<b>换浏览器 / 换电脑：</b>使用 WorkBuddy 登录后自动从云端恢复当期报表 + 人工维护；或导出 / 导入维护库 JSON 离线交接。<br>'
     +'<b>新总表更新：</b>直接导入新的 112 列总表，人工维护按 SKU 自动沿用、导入前自动留快照，并提示沿用 / 新增 / 失效条数。</div>';
-  document.getElementById('maintModalBody').innerHTML=meta+btns+gh
+  document.getElementById('maintModalBody').innerHTML=meta+btns+wb+gh
     +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin:18px 0 6px">变更历史（最近 '+fmt(MAINT_HIST.length)+' 版，可回滚）</div>'
     +hist+coop;
   function ghReadForm(){
@@ -2118,6 +2377,10 @@ function renderMaintModal(){
   document.getElementById('btnGhSavePush').onclick=function(){ghReadForm();if(ghReady())ghPush();else toast('GitHub 配置不完整：请填 owner/repo、文件路径与 Token');};
   document.getElementById('btnGhPullMerge').onclick=function(){ghReadForm();if(ghReady())ghPull('merge');else toast('GitHub 配置不完整：请填 owner/repo 与 Token');};
   document.getElementById('btnGhPullReplace').onclick=function(){ghReadForm();if(ghReady())ghPull('replace');else toast('GitHub 配置不完整：请填 owner/repo 与 Token');};
+  document.getElementById('btnWbLogin').onclick=wbLogin;
+  document.getElementById('btnWbPush').onclick=function(){wbPush(false);};
+  document.getElementById('btnWbPullMerge').onclick=function(){wbPull('merge');};
+  document.getElementById('btnWbPullReplace').onclick=function(){wbPull('replace');};
   document.getElementById('btnMaintExport').onclick=exportMaintLibrary;
   document.getElementById('btnMaintImport').onclick=function(){document.getElementById('fileMaintImport').click();};
   document.getElementById('btnMaintHistClear').onclick=function(){
@@ -4806,6 +5069,9 @@ syncPanels();
 if(typeof window.WB_CSV==='string'){loadRows(parseCSV(window.WB_CSV));SNAP_IS_BUILTIN=true;syncRestoreBtn();}
 else document.getElementById('snapshotTag').textContent='网页版 · 请导入当期京东总表';
 loadBuiltinSpecial();
+document.getElementById('cloudBadge').onclick=openMaintModal;
+wbRestoreAuth();
+WB_SYNC_STATE.pollTimer=setInterval(wbPollCloud,20000);
 })();
 </script>
 </body>

@@ -571,9 +571,8 @@ code{background:var(--gray-bg);padding:1px 5px;border-radius:4px;font-size:11px}
     <span class="v-div"></span>
     <input type="file" id="fileImport" accept=".csv,.xlsx" hidden>
     <input type="file" id="fileCatImport" accept=".csv,.xlsx" hidden>
-    <input type="file" id="fileMaintImport" accept=".json" hidden>
     <button class="btn" id="btnRestoreSnap" title="恢复内置 2026-12-27 快照" style="display:none">恢复快照</button>
-    <button class="btn primary" id="btnImport" title="导入纵版快照、SKU 参数表或维护库 JSON，按表头/标识自动识别；也可直接拖入文件">导入</button>
+    <button class="btn primary" id="btnImport" title="导入纵版快照、商品档案模板或 SKU 参数表，按表头自动识别；也可直接拖入文件">导入</button>
   </div>
 </header>
 <div class="wrap">
@@ -820,13 +819,13 @@ code{background:var(--gray-bg);padding:1px 5px;border-radius:4px;font-size:11px}
   <div class="modal-mask" id="maintMask"></div>
   <div class="logic-dialog" style="width:min(820px,96vw)">
     <div class="logic-hd">
-      <div><div class="t">本地维护库 · 备份与协同</div><div class="s">登录后报表与人工维护自动上云共享，也可导出 JSON 离线交接、按版本回滚</div></div>
+      <div><div class="t">维护库 · 云端协同</div><div class="s">登录 WorkBuddy 后报表与人工维护自动同步给团队，支持按版本回滚</div></div>
       <button class="btn" id="btnMaintClose" title="关闭">✕</button>
     </div>
     <div class="logic-body" id="maintModalBody"></div>
   </div>
 </div>
-<div id="dropOverlay"><div class="drop-box"><div class="t">松手导入</div><div class="s">.xlsx / .csv / .json · 自动识别快照 / 商品台账 / 条形码池 / SKU 参数表 / 维护库</div></div></div>
+<div id="dropOverlay"><div class="drop-box"><div class="t">松手导入</div><div class="s">.xlsx / .csv · 自动识别快照 / 商品台账 / 条形码池 / SKU 参数表</div></div></div>
 <div id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
@@ -1070,23 +1069,16 @@ function applyImport(rows, kind){
     var kept=Object.keys(CAT_LOCAL).filter(function(s){return newSet[s];}).length;
     toast('已加载新报表 '+fmt(rows.length)+' 行（'+(rows[0]['时间']||'无时间')+'）· 本地维护沿用 '+fmt(kept)+' 条'+(added?' · 新增 SKU '+fmt(added):'')+(gone?' · 旧 SKU '+fmt(gone)+'（维护暂留，回归即恢复）':'')+' · 导入前快照已留存，可在「维护库 → 变更历史」回滚');
     wbAutoPushReport(rows);
-  } else throw new Error('未识别文件类型：需含 SKU+RDC（快照）、SKU+本地编码/本地供应商/条形码（商品档案）、条形码+状态（条形码池）、维护库 JSON 或 SKU+参数列（参数表）');
+  } else throw new Error('未识别文件类型：需含 SKU+RDC（快照）、SKU+本地编码/本地供应商/条形码（商品档案）、条形码+状态（条形码池）或 SKU+参数列（参数表）');
   MAINT_ACT='';
 }
 function handleImportFile(file, kind){
   if(!file) return;
   toast('正在解析 '+file.name+'…');
-  var task = kind==='maint'
-    ? new Promise(function(resolve,reject){
-        var rd=new FileReader();
-        rd.onload=function(){try{resolve(JSON.parse(rd.result));}catch(e){reject(new Error('维护库 JSON 解析失败'));}};
-        rd.onerror=function(){reject(new Error('文件读取失败'));};
-        rd.readAsText(file,'utf-8');
-      }).then(importMaintLibrary)
-    : readTableFile(file).then(function(rows){
-        var k=kind&&kind!=='auto'?kind:detectImportKind(rows);
-        applyImport(rows,k);
-      });
+  var task = readTableFile(file).then(function(rows){
+    var k=kind&&kind!=='auto'?kind:detectImportKind(rows);
+    applyImport(rows,k);
+  });
   task.then(function(){
     render();
     if(document.getElementById('maintModal').classList.contains('show')) renderMaintModal();
@@ -1425,7 +1417,7 @@ function itemFromLocal(sku){
     upcEdited:!!(lo.upcAdd||lo.upcRemove),primary:true});
 }
 function loadCatalog(){
-  loadMaintHist(); loadGhSync();
+  loadMaintHist();
   CAT_ITEMS=[]; CAT_POOL=[]; CAT_TRASH=[]; CAT_LOCAL={};
   try{
     var j=JSON.parse(localStorage.getItem(CAT_STORE)||'{}');
@@ -1448,27 +1440,6 @@ function loadCatalog(){
 }
 /* ===== 本地维护库：备份导出 / 恢复导入 / 变更历史（纯离线文件，不依赖数据库） ===== */
 var MAINT_HIST_KEY='wb_maint_history_v1', MAINT_HIST=[], MAINT_ACT='', CAT_SAVE_SILENT=false, lastSnapAt=0, lastSnapAct='';
-var GH_SYNC_KEY='wb_github_sync_v1', GH_SYNC={owner:'xinw83145-dev',repo:'jd-replenishment-tool',branch:'main',path:'maintenance.json',token:'',lastPush:'',lastPull:''};
-function loadGhSync(){
-  try{
-    var g=JSON.parse(localStorage.getItem(GH_SYNC_KEY)||'{}');
-    if(g&&typeof g==='object'){
-      GH_SYNC.owner=String(g.owner||'').trim()||'xinw83145-dev'; GH_SYNC.repo=String(g.repo||'').trim()||'jd-replenishment-tool';
-      GH_SYNC.branch=String(g.branch||'main').trim()||'main';
-      GH_SYNC.path=String(g.path||'maintenance.json').trim()||'maintenance.json';
-      GH_SYNC.token=String(g.token||'').trim();
-      GH_SYNC.lastPush=String(g.lastPush||''); GH_SYNC.lastPull=String(g.lastPull||'');
-    }
-  }catch(e){}
-}
-function saveGhSync(){
-  try{localStorage.setItem(GH_SYNC_KEY,JSON.stringify(GH_SYNC));}
-  catch(e){toast('GitHub 配置保存失败：浏览器存储空间不足');}
-}
-function ghReady(g){
-  g=g||GH_SYNC;
-  return /^[\w.-]+\/[\w.-]+$/.test((g.owner||'')+'/'+(g.repo||'')) && !!g.token && !!g.path;
-}
 function loadMaintHist(){
   try{var a=JSON.parse(localStorage.getItem(MAINT_HIST_KEY)||'[]');MAINT_HIST=Array.isArray(a)?a:[];}
   catch(e){MAINT_HIST=[];}
@@ -1533,25 +1504,8 @@ function restoreMaintSnap(snap){
   CAT_SAVE_SILENT=false;
   syncCatalogFromSkus(); auditCatalog(); recalc();
 }
-function exportMaintLibrary(){
-  CAT_SAVE_SILENT=true; saveCatalog(); CAT_SAVE_SILENT=false;
-  var snap=currentMaintSnap();
-  var lib={
-    kind:'jd_reb_maintenance_library', version:8, exported:nowStr(),
-    catalog:snap, paramMap:PARAM_MAP,
-    paramTemplates:{active:ACTIVE_TPL_ID,templates:TEMPLATES.filter(function(t){return !t.builtin;}),collapsed:CFG_COLLAPSED},
-    fieldSchemes:{schemes:FIELD_SCHEMES,custom:COL_CUSTOM},
-    history:MAINT_HIST.slice(0,5)
-  };
-  var blob=new Blob([JSON.stringify(lib,null,1)],{type:'application/json;charset=utf-8'});
-  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download='京东补货_人工维护库_'+nowStr().replace(/[-: ]/g,'')+'.json';a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
-  toast('已导出维护库：'+fmt(Object.keys(snap.overrides||{}).length)+' 条维护 · UPC 池 '+fmt((snap.upcPool||[]).length)+' 条 · 含最近 '+fmt(Math.min(5,MAINT_HIST.length))+' 条变更历史');
-}
-function importMaintLibrary(o){
-  if(!o||o.kind!=='jd_reb_maintenance_library'||!o.catalog) throw new Error('文件不是有效维护库（需含 jd_reb_maintenance_library 标识）');
-  snapshotMaint('导入维护库前',true);
+function applyRemoteMaint(o){
+  if(!o||o.kind!=='jd_reb_maintenance_library'||!o.catalog) throw new Error('云端维护库格式无效');
   var snap=o.catalog;
   restoreMaintSnap(snap);
   if(o.paramMap&&typeof o.paramMap==='object') PARAM_MAP=o.paramMap;
@@ -1574,7 +1528,6 @@ function importMaintLibrary(o){
     saveMaintHist();
   }
   recalc(); render();
-  toast('已恢复维护库：'+fmt(Object.keys(snap.overrides||{}).length)+' 条维护 · UPC 池 '+fmt((snap.upcPool||[]).length)+' 条；导入前状态已留存变更历史，可回滚');
 }
 function rollbackMaint(idx){
   var h=MAINT_HIST[idx]; if(!h||!h.snap)return;
@@ -1583,34 +1536,8 @@ function rollbackMaint(idx){
   recalc(); render();
   toast('已回滚到 '+h.ts+'（'+h.act+'）；回滚前状态也已留在变更历史中');
 }
-/* ===== GitHub 云同步：Contents API 直连，纯前端，无需服务端与连接器 ===== */
-function ghB64Enc(str){
-  var bytes=new TextEncoder().encode(str), s='', chunk=0x8000;
-  for(var i=0;i<bytes.length;i+=chunk) s+=String.fromCharCode.apply(null,Array.prototype.slice.call(bytes,i,i+chunk));
-  return btoa(s);
-}
-function ghB64Dec(b64){
-  var s=atob(String(b64||'').replace(/\s/g,'')), bytes=new Uint8Array(s.length);
-  for(var i=0;i<s.length;i++) bytes[i]=s.charCodeAt(i);
-  return new TextDecoder('utf-8').decode(bytes);
-}
-function ghHeaders(g){
-  return {'Authorization':'Bearer '+g.token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'};
-}
-function ghContentsUrl(g, withRef){
-  var p=String(g.path||'maintenance.json').replace(/^\/+/,'').split('/').map(encodeURIComponent).join('/');
-  return 'https://api.github.com/repos/'+encodeURIComponent(g.owner)+'/'+encodeURIComponent(g.repo)+'/contents/'+p+(withRef?'?ref='+encodeURIComponent(g.branch||'main'):'');
-}
-function ghErrMsg(st, msg){
-  msg=String(msg||'');
-  if(st===401) return 'Token 无效或已过期，请重新生成 Fine-grained PAT';
-  if(st===403||st===429) return 'GitHub 限流或权限不足（'+st+'），请检查 Token 是否勾选该仓库 Contents 读写权限，稍后重试';
-  if(st===404) return '仓库或文件不存在（也可能是 Token 无权访问该私有仓库）';
-  if(st===409) return '远端已被他人更新，请先点「合并拉取」再推送';
-  if(st===422) return '提交被拒绝：'+(msg||'内容格式或分支不正确');
-  return 'GitHub 请求失败（'+st+'）：'+msg;
-}
-function ghLib(){
+/* ===== 维护库序列化（供云端同步与离线导出共用） ===== */
+function maintLib(){
   CAT_SAVE_SILENT=true; saveCatalog(); CAT_SAVE_SILENT=false;
   var snap=currentMaintSnap();
   return {kind:'jd_reb_maintenance_library', version:8, exported:nowStr(),
@@ -1618,91 +1545,6 @@ function ghLib(){
     paramTemplates:{active:ACTIVE_TPL_ID,templates:TEMPLATES.filter(function(t){return !t.builtin;}),collapsed:CFG_COLLAPSED},
     fieldSchemes:{schemes:FIELD_SCHEMES,custom:COL_CUSTOM},
     history:MAINT_HIST.slice(0,3)};
-}
-function ghReadRemote(){
-  var g=GH_SYNC;
-  return fetch(ghContentsUrl(g,true),{method:'GET',headers:ghHeaders(g),cache:'no-store'}).then(function(r){
-    if(r.status===404) return null;
-    if(!r.ok) return r.json().catch(function(){return {};}).then(function(j){throw new Error(ghErrMsg(r.status,j.message));});
-    return r.json().then(function(j){
-      return {sha:j.sha, content:ghB64Dec(j.content||''), htmlUrl:j.html_url||''};
-    });
-  }).catch(function(e){
-    if(e&&e.name==='TypeError') throw new Error('无法连接 GitHub，请检查网络或代理');
-    throw e;
-  });
-}
-function ghPush(){
-  var g=GH_SYNC;
-  if(!ghReady(g)){toast('请先填写仓库（owner/repo）、文件路径与 Token');return;}
-  snapshotMaint('推送 GitHub 前',true);
-  var lib=ghLib(), text=JSON.stringify(lib,null,1);
-  toast('正在连接 GitHub…');
-  ghReadRemote().then(function(rem){
-    if(rem&&rem.content===text){toast('GitHub 上已是最新维护库，无需推送');return;}
-    var body={message:'更新人工维护库 '+nowStr(),content:ghB64Enc(text),branch:g.branch||'main'};
-    if(rem) body.sha=rem.sha;
-    return fetch(ghContentsUrl(g,false),{method:'PUT',headers:ghHeaders(g),body:JSON.stringify(body)})
-      .then(function(r){
-        if(!r.ok) return r.json().catch(function(){return {};}).then(function(j){throw new Error(ghErrMsg(r.status,j.message));});
-        return r.json();
-      }).then(function(){
-        g.lastPush=nowStr(); saveGhSync();
-        toast('已推送到 GitHub：'+fmt(Object.keys(lib.catalog.overrides||{}).length)+' 条维护 · '+g.owner+'/'+g.repo+'/'+g.path);
-        if(document.getElementById('maintModal').classList.contains('show'))renderMaintModal();
-      });
-  }).catch(function(e){toast('推送失败：'+(e&&e.message||e));});
-}
-function ghMergeRemote(o){
-  snapshotMaint('合并 GitHub 维护前',true);
-  var cur=currentMaintSnap(), rem=o.catalog||{}, co={}, ro=rem.overrides||{}, loc=cur.overrides||{};
-  Object.keys(loc).forEach(function(sku){co[sku]=normLocal(loc[sku]);});
-  var added=0, filled=0;
-  Object.keys(ro).forEach(function(sku){
-    var r=normLocal(ro[sku]);
-    if(!co[sku]){co[sku]=r;added++;return;}
-    var l=co[sku], m={}, ch=false;
-    Object.keys(r).forEach(function(k){
-      var rv=r[k], lv=l[k], rempty=(rv===''||rv==null), lemp=(lv===''||lv==null);
-      if(!lemp) m[k]=lv;
-      else if(!rempty){m[k]=rv;ch=true;}
-      else m[k]=lv;
-    });
-    co[sku]=m; if(ch)filled++;
-  });
-  var pool={};
-  (cur.upcPool||[]).concat(rem.upcPool||[]).forEach(function(p){
-    var n=normPoolItem(p); if(!n.upc)return;
-    if(!pool[n.upc]) pool[n.upc]=n;
-    else if(pool[n.upc].status!=='停用'&&n.status==='停用') pool[n.upc].status='停用';
-  });
-  var trash={};
-  (cur.trash||[]).concat(rem.trash||[]).forEach(function(t){
-    var sku=t&&(t.sku||(t.item&&t.item.sku)); if(sku&&!trash[sku])trash[sku]=t;
-  });
-  restoreMaintSnap({overrides:co,upcPool:Object.keys(pool).map(function(k){return pool[k];}),trash:Object.keys(trash).map(function(k){return trash[k];})});
-  if(o.paramMap&&!(PARAM_MAP&&Object.keys(PARAM_MAP).length)) PARAM_MAP=o.paramMap;
-  if(o.fieldSchemes){
-    if(!FIELD_SCHEMES.length&&Array.isArray(o.fieldSchemes.schemes)) FIELD_SCHEMES=o.fieldSchemes.schemes;
-    if(!(COL_CUSTOM&&Object.keys(COL_CUSTOM).length)&&o.fieldSchemes.custom) COL_CUSTOM=o.fieldSchemes.custom;
-    persistFieldStore();
-  }
-  recalc(); render();
-  toast('已合并云端维护：新增 '+fmt(added)+' 个 SKU、补齐 '+fmt(filled)+' 个 SKU 的空字段（本地已有值优先）；合并前状态已留痕');
-}
-function ghPull(mode){
-  var g=GH_SYNC;
-  if(!ghReady(g)){toast('请先填写仓库（owner/repo）、文件路径与 Token');return;}
-  toast('正在读取 GitHub…');
-  ghReadRemote().then(function(rem){
-    if(!rem){toast('GitHub 上还没有维护库文件，请先点「推送到 GitHub」');return;}
-    var o;
-    try{o=JSON.parse(rem.content);}catch(e){throw new Error('远端维护库不是合法 JSON');}
-    if(!o||o.kind!=='jd_reb_maintenance_library'||!o.catalog) throw new Error('远端文件不是有效维护库（缺少 jd_reb_maintenance_library 标识）');
-    if(mode==='merge') ghMergeRemote(o); else importMaintLibrary(o);
-    g.lastPull=nowStr(); saveGhSync();
-    if(document.getElementById('maintModal').classList.contains('show'))renderMaintModal();
-  }).catch(function(e){toast('拉取失败：'+(e&&e.message||e));});
 }
 /* ===== WorkBuddy 云同步：云数据库直连，国内免梯子，登录后多人共用 ===== */
 var WB_CLOUD_CFG={endpoint:'https://jd-replenish-57688.app.workbuddy.host',oauthRelayBaseUrl:'https://www.workbuddy.cn/v2/as/genie-baas/oauth',publishableKey:'wbpk_4JWyw47E10K79pNSeDUq4p_jRldGE3izSHCROSX5byDdt41xsIo6sfa'};
@@ -1761,7 +1603,7 @@ function wbPush(quiet){
     if(!s) return wbNeedLogin();
     WB_USER=s.user||null; WB_BUSY=true; if(!quiet) toast('正在连接云端…');
     snapshotMaint('推送云端前',true);
-    var lib=ghLib();
+    var lib=maintLib();
     return wbReadRemote().then(function(rem){
       if(rem&&JSON.stringify(rem.payload)===JSON.stringify(lib)){
         WB_SYNC_STATE.maintRev=Number(rem.revision||1);
@@ -1790,23 +1632,6 @@ function wbPush(quiet){
     });
   }).catch(function(e){if(!quiet) toast('云端推送失败：'+(e&&e.message||e));})
     .then(function(){WB_BUSY=false;wbCloudBadge(WB_USER?'云端已同步 · '+(wbWho()||'已登录'):'未登录 · 仅本地',WB_USER?'on':'warn');if(document.getElementById('maintModal').classList.contains('show'))renderMaintModal();});
-}
-function wbPull(mode){
-  if(WB_BUSY) return;
-  var c=wbInitCloud(); if(!c) return;
-  wbSession().then(function(s){
-    if(!s) return wbNeedLogin();
-    WB_USER=s.user||null; WB_BUSY=true; toast('正在读取云端…');
-    return wbReadRemote().then(function(rem){
-      if(!rem||!rem.payload){toast('云端还没有维护库，请先导入维护库 JSON 后点「推送到云端」');return;}
-      var o=rem.payload;
-      if(!o||o.kind!=='jd_reb_maintenance_library'||!o.catalog) throw new Error('云端数据不是有效维护库');
-      if(mode==='merge') ghMergeRemote(o); else importMaintLibrary(o);
-      WB_SYNC_STATE.maintRev=Number(rem.revision||1);
-      toast('已从云端'+(mode==='merge'?'合并':'覆盖')+'拉取：'+fmt(Object.keys(o.catalog.overrides||{}).length)+' 条维护 · 版本 '+(rem.revision||1)+(rem.updated_at?' · '+String(rem.updated_at).slice(0,16).replace('T',' '):''));
-    });
-  }).catch(function(e){toast('云端拉取失败：'+(e&&e.message||e));})
-    .then(function(){WB_BUSY=false;if(document.getElementById('maintModal').classList.contains('show'))renderMaintModal();});
 }
 /* ===== 自动双向同步：报表 + 人工维护统一进云端，登录后自动拉取、改动自动推送 ===== */
 var WB_SYNC_STATE={reportRev:0,maintRev:0,ready:false,lastSync:'',pollTimer:null,pushMaintTimer:null,pushReportTimer:null};
@@ -1908,7 +1733,7 @@ function wbSyncAll(opts){
         var o=remM.payload, cur=currentMaintSnap();
         if(JSON.stringify(cur.overrides||{})!==JSON.stringify(o.catalog.overrides||{})||JSON.stringify(cur.upcPool||[])!==JSON.stringify(o.catalog.upcPool||[])){
           snapshotMaint('云端同步覆盖前',true);
-          importMaintLibrary(o);
+          applyRemoteMaint(o);
           changed=true;
         }
         WB_SYNC_STATE.maintRev=Number(remM.revision||1);
@@ -2311,41 +2136,13 @@ function renderMaintModal(){
     +catBadge('回收站 '+fmt((snap.trash||[]).length)+' 条','mute')
     +catBadge('变更历史 '+fmt(MAINT_HIST.length)+' 版','ok')
     +'</div>';
-  var btns='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">'
-    +'<button class="btn primary" id="btnMaintExport">导出维护库 JSON（备份 / 交给同事）</button>'
-    +'<button class="btn" id="btnMaintImport">导入维护库 JSON（换浏览器 / 合并同事维护）</button>'
-    +'<button class="btn" id="btnMaintHistClear" title="仅清空变更历史缓存，不影响已保存的人工维护信息">清理历史缓存</button>'
-    +'<span class="hint" style="margin:0">覆盖导入前自动留存当前状态，可回滚</span></div>';
   var wb='<div class="gh-box" style="margin-bottom:12px">'
-    +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin-bottom:8px">WorkBuddy 云同步（自动双向 · 国内直连 · 团队共用）</div>'
+    +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin-bottom:8px">云端协同（登录后自动同步 · 团队共用）</div>'
     +'<div class="gh-ops">'
     +'<button class="btn'+(WB_USER?'':' primary')+'" id="btnWbLogin" type="button">'+(WB_USER?'已登录：'+esc(WB_USER.name||WB_USER.email||'WorkBuddy 用户')+'（切换账号）':'使用 WorkBuddy 登录')+'</button>'
-    +'<button class="btn primary" id="btnWbPush" type="button">立即推送到云端</button>'
-    +'<button class="btn" id="btnWbPullMerge" type="button">合并拉取（本地优先）</button>'
-    +'<button class="btn" id="btnWbPullReplace" type="button">从云端拉取（覆盖本地）</button>'
+    +'<button class="btn" id="btnWbPush" type="button">立即同步</button>'
     +'</div>'
-    +'<div class="gh-tip"><b>自动流通（无需手动点按钮）：</b>登录后自动把云端当期报表 + 人工维护拉到本机；你导入新报表或维护了 SKU，会自动推送到云端；其他已登录同事打开网页或停留时自动收到更新（约 20 秒轮询）。<br>'
-    +'<b>首次迁移：</b>在旧工作台「导出维护库 JSON」，此处「导入维护库 JSON」，随后点「立即推送到云端」一次即可；之后全自动。<br>'
-    +'<b>安全：</b>报表与人工维护仅对已登录 WorkBuddy 用户开放，无需 GitHub Token、无需梯子；离线仍可用「导出 / 导入维护库 JSON」交接。</div></div>';
-  var gh='<div class="gh-box">'
-    +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin-bottom:8px">GitHub 云同步（备用 · 海外/异地备份）</div>'
-    +'<div class="gh-grid">'
-    +'<label>仓库 owner/repo（建议私有）<input type="text" id="ghOwnerRepo" placeholder="例如 zhangsan/jd-replenish-maint" value="'+esc((GH_SYNC.owner||'')+(GH_SYNC.repo?'/'+GH_SYNC.repo:''))+'"></label>'
-    +'<label>分支<input type="text" id="ghBranch" value="'+esc(GH_SYNC.branch||'main')+'"></label>'
-    +'<label>文件路径<input type="text" id="ghPath" value="'+esc(GH_SYNC.path||'maintenance.json')+'"></label>'
-    +'<label>Personal Access Token（仅存本机，不进导出维护库）<span style="display:flex;gap:5px"><input type="password" id="ghToken" placeholder="github_pat_..." value="'+esc(GH_SYNC.token||'')+'"><button class="btn btn-sm" id="btnGhShowToken" type="button">显示</button></span></label>'
-    +'</div>'
-    +'<div class="gh-ops">'
-    +'<button class="btn primary" id="btnGhSavePush">保存配置并推送</button>'
-    +'<button class="btn" id="btnGhPullMerge">合并拉取（本地优先）</button>'
-    +'<button class="btn" id="btnGhPullReplace">从 GitHub 拉取（覆盖本地）</button>'
-    +'<button class="btn" id="btnGhSaveOnly">仅保存配置</button>'
-    +(GH_SYNC.lastPush?'<span class="hint" style="margin:0">上次推送 '+esc(GH_SYNC.lastPush)+'</span>':'')
-    +(GH_SYNC.lastPull?'<span class="hint" style="margin:0">上次拉取 '+esc(GH_SYNC.lastPull)+'</span>':'')
-    +'</div>'
-    +'<div class="gh-tip"><b>首次配置：</b>在 GitHub 新建私有仓库 → 右上头像 Settings → Developer settings → Personal access tokens → Fine-grained tokens → 只勾选该仓库的 <code>Contents: Read and write</code>，复制 Token 粘贴到上方，点「保存配置并推送」。<br>'
-    +'<b>同事共用：</b>同事打开工作台填同一个仓库与各自 Token，点「合并拉取」继承维护（本地已有值优先），改完点「保存配置并推送」；若远端已被他人更新会提示先拉取合并，避免互相覆盖。每次推送都是一次 commit，可在 GitHub 仓库 History 追溯与回滚。<br>'
-    +'<b>安全：</b>Token 只保存在当前浏览器 localStorage，不会写入导出的维护库 JSON，也不会发送到除 api.github.com 以外的任何地址。</div></div>';
+    +'<div class="gh-tip"><b>平时不用点任何按钮：</b>登录后自动把云端当期报表 + 人工维护拉到本机；你导入报表或维护 SKU 后自动推送，同事打开网页或停留约 20 秒即自动收到更新。换浏览器 / 换电脑只需登录同一 WorkBuddy 账号。</div></div>';
   var histRows=MAINT_HIST.map(function(h,i){
     return '<tr><td>'+esc(h.ts)+'</td><td class="l">'+esc(h.act)+'</td>'
       +'<td class="num">'+fmt(Object.keys((h.snap&&h.snap.overrides)||{}).length)+'</td>'
@@ -2354,35 +2151,13 @@ function renderMaintModal(){
   var hist=MAINT_HIST.length
     ? '<table class="dup-table" style="margin-top:8px"><colgroup><col style="width:24%"><col style="width:36%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>时间</th><th>动作</th><th class="num">维护条数</th><th>恢复</th></tr></thead><tbody>'+histRows+'</tbody></table>'
     : '<div class="lg-note">暂无变更历史，做过一次维护或导入后会自动留痕。</div>';
-  var coop='<div class="dup-note"><b>离线文件交接（不联网也可）：</b>① 点「导出维护库 JSON」，把文件放共享盘 / 企微；② 同事打开工作台后点「导入维护库 JSON」继承全部本地维护；③ 谁改完重新导出覆盖主文件（建议文件名带日期便于追溯）。<br>'
-    +'<b>换浏览器 / 换电脑：</b>使用 WorkBuddy 登录后自动从云端恢复当期报表 + 人工维护；或导出 / 导入维护库 JSON 离线交接。<br>'
-    +'<b>新总表更新：</b>直接导入新的 112 列总表，人工维护按 SKU 自动沿用、导入前自动留快照，并提示沿用 / 新增 / 失效条数。</div>';
-  document.getElementById('maintModalBody').innerHTML=meta+btns+wb+gh
-    +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin:18px 0 6px">变更历史（最近 '+fmt(MAINT_HIST.length)+' 版，可回滚）</div>'
-    +hist+coop;
-  function ghReadForm(){
-    var or=String(document.getElementById('ghOwnerRepo').value||'').trim().split('/');
-    GH_SYNC.owner=(or[0]||'').trim(); GH_SYNC.repo=(or[1]||'').trim();
-    GH_SYNC.branch=String(document.getElementById('ghBranch').value||'').trim()||'main';
-    GH_SYNC.path=String(document.getElementById('ghPath').value||'').trim()||'maintenance.json';
-    GH_SYNC.token=String(document.getElementById('ghToken').value||'').trim();
-    saveGhSync();
-  }
-  document.getElementById('btnGhShowToken').onclick=function(){
-    var t=document.getElementById('ghToken');
-    t.type=t.type==='password'?'text':'password';
-    this.textContent=t.type==='password'?'显示':'隐藏';
-  };
-  document.getElementById('btnGhSaveOnly').onclick=function(){ghReadForm();toast(ghReady()?'已保存 GitHub 配置（仅存本机）':'GitHub 配置不完整：请填 owner/repo 与 Token');};
-  document.getElementById('btnGhSavePush').onclick=function(){ghReadForm();if(ghReady())ghPush();else toast('GitHub 配置不完整：请填 owner/repo、文件路径与 Token');};
-  document.getElementById('btnGhPullMerge').onclick=function(){ghReadForm();if(ghReady())ghPull('merge');else toast('GitHub 配置不完整：请填 owner/repo 与 Token');};
-  document.getElementById('btnGhPullReplace').onclick=function(){ghReadForm();if(ghReady())ghPull('replace');else toast('GitHub 配置不完整：请填 owner/repo 与 Token');};
+  document.getElementById('maintModalBody').innerHTML=meta+wb
+    +'<div class="lg-sec-hd" style="font-size:12.5px;font-weight:700;margin:18px 0 6px;display:flex;align-items:center;gap:10px">变更历史（最近 '+fmt(MAINT_HIST.length)+' 版，可回滚）'
+    +'<button class="btn btn-sm" id="btnMaintHistClear" title="仅清空变更历史缓存，不影响已保存的人工维护信息">清理历史缓存</button></div>'
+    +hist
+    +'<div class="dup-note" style="margin-top:10px"><b>新总表更新：</b>直接导入新的 112 列总表，人工维护按 SKU 自动沿用、导入前自动留快照，并提示沿用 / 新增 / 失效条数。</div>';
   document.getElementById('btnWbLogin').onclick=wbLogin;
-  document.getElementById('btnWbPush').onclick=function(){wbPush(false);};
-  document.getElementById('btnWbPullMerge').onclick=function(){wbPull('merge');};
-  document.getElementById('btnWbPullReplace').onclick=function(){wbPull('replace');};
-  document.getElementById('btnMaintExport').onclick=exportMaintLibrary;
-  document.getElementById('btnMaintImport').onclick=function(){document.getElementById('fileMaintImport').click();};
+  document.getElementById('btnWbPush').onclick=function(){wbSyncAll({first:false});};
   document.getElementById('btnMaintHistClear').onclick=function(){
     MAINT_HIST=[];lastSnapAt=0;lastSnapAct='';
     try{localStorage.setItem(MAINT_HIST_KEY,'[]');}catch(e){}
@@ -2397,7 +2172,7 @@ function renderCatalogActions(){
   var labelBtn='<button class="btn btn-sm'+(a.needLabel?' warn':'')+'" id="btnCatLabelList" title="只读导出：需贴 SKU 编码入仓的 SKU 清单">贴标清单'+(a.needLabel?' '+fmt(a.needLabel):'')+'</button>';
   var delBtn='<button class="btn btn-sm" id="btnCatDelList" title="只读导出：按销量推荐应删码的 SKU、商品名称、UPC，不改动工作台">导出删码清单 '+fmt(deleteRecommendations(a).length)+'</button>';
   var impBtn='<button class="btn btn-sm" id="btnCatImport" title="选择「下载导入模板」填好的 .csv / .xlsx，按 SKU 批量更新本地维护信息（不新增 / 不删除 SKU）">导入模板更新</button>';
-  var maintBtn='<button class="btn btn-sm" id="btnMaint" title="GitHub 云同步、导出/导入维护库 JSON、变更历史回滚；换浏览器或同事协同用">维护库</button>';
+  var maintBtn='<button class="btn btn-sm" id="btnMaint" title="WorkBuddy 云端协同状态、变更历史回滚；换浏览器或同事协同用">维护库</button>';
   var s=VIEW==='dup'
     ? '<button class="btn btn-sm" id="btnCatPoolAdd">+ 录入可用条形码</button>'+impBtn+labelBtn+delBtn+'<button class="btn btn-sm" id="btnCatRestore" title="恢复旧版删除的本地维护信息 / 还原报表原始 UPC">恢复维护信息'+(CAT_TRASH.length?' '+fmt(CAT_TRASH.length):'')+'</button>'+maintBtn+'<button class="btn btn-sm primary" id="btnCatExport">导出当前视图</button>'
     : '<button class="btn btn-sm" id="btnCatTpl">下载导入模板</button>'+impBtn+'<button class="btn btn-sm" id="btnCatLabelAdd">设置入仓标签</button><button class="btn btn-sm" id="btnCatRestore" title="恢复旧版删除的本地维护信息 / 还原报表原始 UPC">恢复维护信息'+(CAT_TRASH.length?' '+fmt(CAT_TRASH.length):'')+'</button>'+maintBtn+'<button class="btn btn-sm primary" id="btnCatExport">导出</button>';
@@ -4437,7 +4212,7 @@ function renderGuide(){
     +'<b>导航栏右上角 ?：</b>打开本说明弹窗。<br>'
     +'<b>导入：</b>支持 .xlsx / .csv，可直接把文件拖入页面任意位置；含 <code>SKU + RDC</code> 自动识别为纵版快照，含 <code>SKU + 本地编码/本地供应商/条形码/UPC码</code>（或 <code>条形码/UPC码 + 状态</code>）识别为商品档案 / 条形码池，其中仅 <code>本地供应商 / 本地供应商简码</code> 写入本地供应商，含 <code>SKU + 安全库存天数/采购提前期LT/箱规/MOQ</code> 识别为 SKU 参数表。仅按有值的列覆盖，不会清空其他字段。<br>'
     +'<b>商品管理批量更新：</b>工作条「下载导入模板」导出当前本地维护字段（本地编码 / UPC码 / 箱规 / MOQ / 本地供应商 / 简码 / 入仓标签策略与码 / 备注），在表格中修改后用「导入模板更新」选择该 .csv / .xlsx 批量写回；按 SKU 更新报表内已有商品，不新增 / 不删除 SKU，报表字段自动同步且本地维护按 SKU 沿用；CSV 自动识别 UTF-8 / GBK（Excel 另存中文 CSV 可直接导入），科学计数法 SKU 自动还原为标准数字串，空值与 <code>#N/A</code> 等公式错误值视为未填、不覆盖原维护；<code>UPC码(条形码)</code> 列留空表示不改动报表 V 列原码，删码请保留其余码。<br>'
-    +'<b>维护库与协同：</b>人工维护以「相对报表 V 列的增量」独立保存，传新总表只刷新只读基线、维护按 SKU 沿用并提示沿用/新增/失效条数。商品管理工作条「维护库」支持 <b>GitHub 云同步</b>（填私有仓库与 Fine-grained PAT，纯前端直连 Contents API，一键推送 / 合并拉取 / 覆盖拉取，冲突时提示先拉取合并，每次推送留 commit 历史），也可导出/导入维护库 JSON（含人工维护、UPC 池、回收站、SKU 参数表、参数模板、字段方案与最近变更历史），换浏览器或换电脑导入即恢复；同事共用时既可 GitHub 同步，也可把维护库文件放共享盘传阅。所有关键操作自动留存变更历史，可一键回滚到任意版本。<br>'
+    +'<b>维护库与协同：</b>人工维护以「相对报表 V 列的增量」独立保存，传新总表只刷新只读基线、维护按 SKU 沿用并提示沿用/新增/失效条数。使用 WorkBuddy 账号登录后，<b>报表与人工维护自动双向同步</b>：导入报表或维护 SKU 自动上云，同事打开网页自动收到更新（约 20 秒轮询），换浏览器/换电脑只需登录同一账号即可恢复。所有关键操作自动留存变更历史，可一键回滚到任意版本。<br>'
     +'<b>导出：</b>工作条右侧按当前模块提供主动作（406 列采购单 / B仓送货单 CSV / 调拨单 CSV·xlsx / 当前视图 CSV），导出均跟随当前筛选，CSV 带 BOM。<br>'
     +'<b>参数模板：</b>参数区默认收起为一行摘要，可直接切换口径模板；点「展开」修改 11 项参数，改动即时重算，可「存为模板」或在「模板管理」中覆盖 / 删除 / 导入导出 JSON。'
     +'</div></div>';
@@ -4758,11 +4533,10 @@ document.getElementById('btnClearFilter').onclick=function(){
   CAT_FILTER=(SECTION==='catalog'&&VIEW==='dup')?'全部码':'';
   PAGE=1; render(); renderOverview(); toast('已清空筛选');
 };
-function autoImportFile(f){handleImportFile(f,/\.json$/i.test(f.name)?'maint':'auto');}
+function autoImportFile(f){handleImportFile(f,'auto');}
 document.getElementById('btnImport').onclick=function(){document.getElementById('fileImport').click();};
 document.getElementById('fileImport').addEventListener('change',function(e){var f=e.target.files[0];if(f)autoImportFile(f);e.target.value='';});
 document.getElementById('fileCatImport').addEventListener('change',function(e){var f=e.target.files[0];if(f)handleImportFile(f,'catalog');e.target.value='';});
-document.getElementById('fileMaintImport').addEventListener('change',function(e){var f=e.target.files[0];if(f)handleImportFile(f,'maint');e.target.value='';});
 (function(){
   var wrap=document.getElementById('mainTableWrap'), bar=document.getElementById('hscroll'), thumb=document.getElementById('hscrollThumb');
   var dragging=false, startX=0, startScroll=0;

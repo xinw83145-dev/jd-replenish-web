@@ -594,7 +594,8 @@ code{background:var(--gray-bg);padding:1px 5px;border-radius:4px;font-size:11px}
     <div class="field"><label>近7日权重</label><input type="number" id="cfgW7" value="0.3" min="0" max="1" step="0.05"></div>
     <div class="field"><label>LT（天）</label><input type="number" id="cfgLT" value="7" min="0" step="1" title="采购提前期 LT"></div>
     <div class="field"><label>安全天数</label><input type="number" id="cfgSafety" value="14" min="0" step="1" title="安全库存天数"></div>
-    <div class="field"><label>箱规</label><input type="number" id="cfgBox" value="10" min="1" step="1" title="箱规（件/箱）"></div>
+    <div class="field"><label>箱规补货</label><select id="cfgBoxMode" style="min-width:150px" title="按商品箱规：优先用商品档案维护的箱规，SKU 未维护箱规时按统一箱规；统一箱规：所有 SKU 均按统一箱规/MOQ 取整"><option value="sku">按商品箱规（未维护用统一）</option><option value="uniform">统一箱规</option></select></div>
+    <div class="field"><label>统一箱规</label><input type="number" id="cfgBox" value="10" min="1" step="1" title="统一箱规（件/箱），SKU 未维护商品箱规时使用"></div>
     <div class="field"><label>MOQ</label><input type="number" id="cfgMoq" value="10" min="1" step="1" title="最小起订量（件）"></div>
     <div class="field"><label>节奏</label><select id="cfgCycle"><option value="周一、周四">周一、周四</option><option value="每周一">每周一</option><option value="每日">每日</option></select></div>
     <div class="field"><label>调拨底线</label><input type="number" id="cfgBuffer" value="2" min="0" step="1" title="调拨源仓保留底线（件）"></div>
@@ -819,7 +820,7 @@ code{background:var(--gray-bg);padding:1px 5px;border-radius:4px;font-size:11px}
   <div class="modal-mask" id="maintMask"></div>
   <div class="logic-dialog" style="width:min(820px,96vw)">
     <div class="logic-hd">
-      <div><div class="t">维护库 · 云端协同</div><div class="s">登录 WorkBuddy 后报表与人工维护自动同步给团队，支持按版本回滚</div></div>
+      <div><div class="t">维护库 · 云端协同</div><div class="s">登录 WorkBuddy 后报表、人工维护、参数模板与列设置自动同步给团队，支持按版本回滚</div></div>
       <button class="btn" id="btnMaintClose" title="关闭">✕</button>
     </div>
     <div class="logic-body" id="maintModalBody"></div>
@@ -1135,6 +1136,7 @@ function config(){
     w7: w7, wLong: 1-w7,
     lt: Math.max(0,num(document.getElementById('cfgLT').value)),
     safety: Math.max(0,num(document.getElementById('cfgSafety').value)),
+    boxMode: document.getElementById('cfgBoxMode').value==='uniform'?'uniform':'sku',
     box: Math.max(1,num(document.getElementById('cfgBox').value)),
     moq: Math.max(1,num(document.getElementById('cfgMoq').value)),
     cycle: document.getElementById('cfgCycle').value,
@@ -1146,10 +1148,10 @@ function config(){
 }
 /* ========== 补货口径参数模板 ========== */
 var TPL_KEY='jd_reb_param_templates_v1', CFG_UI_KEY='jd_reb_cfg_ui_v1';
-var TPL_KEYS=['source','win','w7','lt','safety','box','moq','cycle','buffer','idleFloor','deduct','core'];
+var TPL_KEYS=['source','win','w7','lt','safety','boxMode','box','moq','cycle','buffer','idleFloor','deduct','core'];
 var TEMPLATES=[], ACTIVE_TPL_ID='b_default', CFG_COLLAPSED=false;
 function baseParams(){
-  return {source:'出库',win:28,w7:0.3,lt:7,safety:14,box:10,moq:10,cycle:'周一、周四',buffer:2,idleFloor:2,deduct:false,core:CORE_DEFAULT.split(',')};
+  return {source:'出库',win:28,w7:0.3,lt:7,safety:14,boxMode:'sku',box:10,moq:10,cycle:'周一、周四',buffer:2,idleFloor:2,deduct:false,core:CORE_DEFAULT.split(',')};
 }
 function builtinTemplates(){
   var b=baseParams(), b2=Object.assign({},b,{deduct:true}), b3=Object.assign({},b,{source:'收货地',win:30,w7:0.5,lt:10,safety:21});
@@ -1165,6 +1167,7 @@ function normalizeParams(p){
   o.win=Number(o.win)===30?30:28;
   o.w7=Math.min(1,Math.max(0,num(o.w7)));
   o.lt=Math.max(0,num(o.lt)); o.safety=Math.max(0,num(o.safety));
+  o.boxMode=o.boxMode==='uniform'?'uniform':'sku';
   o.box=Math.max(1,num(o.box)); o.moq=Math.max(1,num(o.moq));
   if(['周一、周四','每周一','每日'].indexOf(o.cycle)<0) o.cycle=d.cycle;
   o.buffer=Math.max(0,num(o.buffer));
@@ -1182,7 +1185,7 @@ function paramsEqual(a,b){
   });
 }
 function paramSummary(p){
-  return p.source+'口径 · 近'+p.win+'日(7日权重'+p.w7+') · LT'+p.lt+'+'+p.safety+'='+(p.lt+p.safety)+'天 · 箱规'+p.box+'/MOQ'+p.moq+' · 滞销免判≤'+p.idleFloor+'件 · '+(p.deduct?'抵扣调拨':'毛建议')+' · '+p.cycle;
+  return p.source+'口径 · 近'+p.win+'日(7日权重'+p.w7+') · LT'+p.lt+'+'+p.safety+'='+(p.lt+p.safety)+'天 · '+(p.boxMode==='uniform'?'统一箱规':'按商品箱规')+p.box+'/MOQ'+p.moq+' · 滞销免判≤'+p.idleFloor+'件 · '+(p.deduct?'抵扣调拨':'毛建议')+' · '+p.cycle;
 }
 function nowStr(){
   var d=new Date(), pad=function(n){return n<10?'0'+n:''+n;};
@@ -1190,8 +1193,10 @@ function nowStr(){
 }
 function persistTpl(){
   try{
-    localStorage.setItem(TPL_KEY,JSON.stringify({active:ACTIVE_TPL_ID,templates:TEMPLATES.filter(function(t){return !t.builtin;})}));
+    localStorage.setItem(TPL_KEY,JSON.stringify({active:ACTIVE_TPL_ID,current:config(),templates:TEMPLATES.filter(function(t){return !t.builtin;})}));
   }catch(e){}
+  try{localStorage.setItem(CFG_UI_KEY,CFG_COLLAPSED?'1':'0');}catch(e){}
+  wbAutoPushMaint();
 }
 function applyParams(p){
   p=normalizeParams(p);
@@ -1200,6 +1205,7 @@ function applyParams(p){
   document.getElementById('cfgW7').value=p.w7;
   document.getElementById('cfgLT').value=p.lt;
   document.getElementById('cfgSafety').value=p.safety;
+  document.getElementById('cfgBoxMode').value=p.boxMode;
   document.getElementById('cfgBox').value=p.box;
   document.getElementById('cfgMoq').value=p.moq;
   document.getElementById('cfgCycle').value=p.cycle;
@@ -1217,7 +1223,7 @@ function syncTplUI(){
   var p=config();
   document.getElementById('cfgCollapsed').innerHTML='<span class="cs">'+esc(tpl.name)+'</span>'
     +'<span class="cs">'+esc(p.source)+' · '+(p.lt+p.safety)+'天</span>'
-    +'<span class="cs">箱规/MOQ <b>'+p.box+'/'+p.moq+'</b></span>'
+    +'<span class="cs">'+(p.boxMode==='uniform'?'统一箱规':'商品箱规优先')+' <b>'+p.box+'/'+p.moq+'</b></span>'
     +'<span class="cs">滞销≤'+p.idleFloor+'</span>'
     +'<span class="cs">'+(p.deduct?'净建议':'毛建议')+' · pooling</span>';
   document.getElementById('cfgBody').style.display=CFG_COLLAPSED?'none':'block';
@@ -1242,7 +1248,9 @@ function loadTemplates(){
     CFG_COLLAPSED=localStorage.getItem(CFG_UI_KEY)!=='0';
   }catch(e){}
   if(!TEMPLATES.some(function(t){return t.id===ACTIVE_TPL_ID;})) ACTIVE_TPL_ID='b_default';
-  applyParams(getTpl(ACTIVE_TPL_ID).params);
+  var cur=null;
+  try{var j2=JSON.parse(localStorage.getItem(TPL_KEY)||'{}');if(j2&&j2.current)cur=j2.current;}catch(e){}
+  applyParams(cur||getTpl(ACTIVE_TPL_ID).params);
 }
 function useTpl(id){
   var t=TEMPLATES.filter(function(x){return x.id===id;})[0];
@@ -1511,14 +1519,17 @@ function applyRemoteMaint(o){
   if(o.paramMap&&typeof o.paramMap==='object') PARAM_MAP=o.paramMap;
   if(o.paramTemplates){
     try{
-      localStorage.setItem(TPL_KEY,JSON.stringify({active:o.paramTemplates.active,templates:o.paramTemplates.templates||[]}));
+      localStorage.setItem(TPL_KEY,JSON.stringify({active:o.paramTemplates.active,current:o.paramTemplates.current||null,templates:o.paramTemplates.templates||[]}));
       localStorage.setItem(CFG_UI_KEY,o.paramTemplates.collapsed?'1':'0');
     }catch(e){}
-    loadTemplates(); syncTplUI();
+    loadTemplates();
+    if(o.paramTemplates.current) applyParams(o.paramTemplates.current);
+    syncTplUI();
   }
   if(o.fieldSchemes){
     FIELD_SCHEMES=Array.isArray(o.fieldSchemes.schemes)?o.fieldSchemes.schemes:[];
     COL_CUSTOM=o.fieldSchemes.custom&&typeof o.fieldSchemes.custom==='object'?o.fieldSchemes.custom:{};
+    if(['order','review','full','custom'].indexOf(o.fieldSchemes.repFields)>=0) REP_FIELDS=o.fieldSchemes.repFields;
     persistFieldStore();
   }
   if(Array.isArray(o.history)&&o.history.length){
@@ -1542,12 +1553,12 @@ function maintLib(){
   var snap=currentMaintSnap();
   return {kind:'jd_reb_maintenance_library', version:8, exported:nowStr(),
     catalog:snap, paramMap:PARAM_MAP,
-    paramTemplates:{active:ACTIVE_TPL_ID,templates:TEMPLATES.filter(function(t){return !t.builtin;}),collapsed:CFG_COLLAPSED},
-    fieldSchemes:{schemes:FIELD_SCHEMES,custom:COL_CUSTOM},
+    paramTemplates:{active:ACTIVE_TPL_ID,current:config(),templates:TEMPLATES.filter(function(t){return !t.builtin;}),collapsed:CFG_COLLAPSED},
+    fieldSchemes:{schemes:FIELD_SCHEMES,custom:COL_CUSTOM,repFields:REP_FIELDS},
     history:MAINT_HIST.slice(0,3)};
 }
 /* ===== WorkBuddy 云同步：云数据库直连，国内免梯子，登录后多人共用 ===== */
-var WB_CLOUD_CFG={endpoint:'https://jd-replenish-57688.app.workbuddy.host',oauthRelayBaseUrl:'https://www.workbuddy.cn/v2/as/genie-baas/oauth',publishableKey:'wbpk_4JWyw47E10K79pNSeDUq4p_jRldGE3izSHCROSX5byDdt41xsIo6sfa'};
+var WB_CLOUD_CFG={endpoint:'https://jdrep.app.workbuddy.host',oauthRelayBaseUrl:'https://www.workbuddy.cn/v2/as/genie-baas/oauth',publishableKey:'wbpk_4JWyw47E10K79pNSeDUq4p_jRldGE3izSHCROSX5byDdt41xsIo6sfa'};
 var WB_CLOUD=null, WB_USER=null, WB_BUSY=false;
 function wbInitCloud(){
   if(WB_CLOUD||!window.WorkBuddyCloud||!window.WorkBuddyCloud.createWorkBuddyCloud) return WB_CLOUD;
@@ -1605,9 +1616,9 @@ function wbPush(quiet){
     snapshotMaint('推送云端前',true);
     var lib=maintLib();
     return wbReadRemote().then(function(rem){
-      if(rem&&JSON.stringify(rem.payload)===JSON.stringify(lib)){
+      if(rem&&maintSig(rem.payload)===maintSig(lib)){
         WB_SYNC_STATE.maintRev=Number(rem.revision||1);
-        if(!quiet) toast('云端已是最新维护库，无需推送');
+        if(!quiet) toast('云端已是最新维护库与模板配置，无需推送');
         return;
       }
       var who=wbWho();
@@ -1635,6 +1646,14 @@ function wbPush(quiet){
 }
 /* ===== 自动双向同步：报表 + 人工维护统一进云端，登录后自动拉取、改动自动推送 ===== */
 var WB_SYNC_STATE={reportRev:0,maintRev:0,ready:false,lastSync:'',pollTimer:null,pushMaintTimer:null,pushReportTimer:null};
+var WB_APPLYING_REMOTE=false;
+function maintSig(o){
+  if(!o) return '';
+  return JSON.stringify({
+    catalog:o.catalog||null, paramMap:o.paramMap||null,
+    paramTemplates:o.paramTemplates||null, fieldSchemes:o.fieldSchemes||null
+  });
+}
 function wbCloudBadge(txt,cls){
   var b=document.getElementById('cloudBadge'), t=document.getElementById('cloudBadgeTxt');
   if(!b||!t) return;
@@ -1704,9 +1723,9 @@ function wbAutoPushReport(rows){
   WB_SYNC_STATE.pushReportTimer=setTimeout(function(){wbPushReport(rows,true);},400);
 }
 function wbAutoPushMaint(){
-  if(!WB_USER||!WB_SYNC_STATE.ready) return;
+  if(!WB_USER||!WB_SYNC_STATE.ready||WB_APPLYING_REMOTE) return;
   clearTimeout(WB_SYNC_STATE.pushMaintTimer);
-  WB_SYNC_STATE.pushMaintTimer=setTimeout(function(){wbPush(true);},1500);
+  WB_SYNC_STATE.pushMaintTimer=setTimeout(function(){WB_SYNC_STATE.pushMaintTimer=null;wbPush(true);},1500);
 }
 function wbSyncAll(opts){
   opts=opts||{};
@@ -1728,16 +1747,18 @@ function wbSyncAll(opts){
       return {remM:remM,changed:changed};
     }).then(function(ctx){
       var remM=ctx.remM, changed=ctx.changed;
-      /* 维护库：云端为共享基线，有差异则以云端为准覆盖本地（覆盖前自动留快照可回滚） */
+      /* 维护库 + 参数模板 + 列设置方案：云端为共享基线，任一差异均同步（覆盖前自动留快照可回滚） */
       if(remM&&remM.payload&&remM.payload.kind==='jd_reb_maintenance_library'){
-        var o=remM.payload, cur=currentMaintSnap();
-        if(JSON.stringify(cur.overrides||{})!==JSON.stringify(o.catalog.overrides||{})||JSON.stringify(cur.upcPool||[])!==JSON.stringify(o.catalog.upcPool||[])){
+        if(WB_SYNC_STATE.pushMaintTimer) return changed; /* 本地有待推送改动，避免云端旧版本回冲 */
+        var o=remM.payload;
+        if(maintSig(maintLib())!==maintSig(o)){
           snapshotMaint('云端同步覆盖前',true);
-          applyRemoteMaint(o);
+          WB_APPLYING_REMOTE=true;
+          try{applyRemoteMaint(o);}finally{WB_APPLYING_REMOTE=false;}
           changed=true;
         }
         WB_SYNC_STATE.maintRev=Number(remM.revision||1);
-      } else if(Object.keys(CAT_LOCAL).length||CAT_POOL.length){
+      } else if(Object.keys(CAT_LOCAL).length||CAT_POOL.length||TEMPLATES.some(function(t){return !t.builtin;})||FIELD_SCHEMES.length||Object.keys(COL_CUSTOM).length){
         return wbPush(true).then(function(){return changed;});
       }
       return changed;
@@ -2142,7 +2163,7 @@ function renderMaintModal(){
     +'<button class="btn'+(WB_USER?'':' primary')+'" id="btnWbLogin" type="button">'+(WB_USER?'已登录：'+esc(WB_USER.name||WB_USER.email||'WorkBuddy 用户')+'（切换账号）':'使用 WorkBuddy 登录')+'</button>'
     +'<button class="btn" id="btnWbPush" type="button">立即同步</button>'
     +'</div>'
-    +'<div class="gh-tip"><b>平时不用点任何按钮：</b>登录后自动把云端当期报表 + 人工维护拉到本机；你导入报表或维护 SKU 后自动推送，同事打开网页或停留约 20 秒即自动收到更新。换浏览器 / 换电脑只需登录同一 WorkBuddy 账号。</div></div>';
+    +'<div class="gh-tip"><b>平时不用点任何按钮：</b>登录后自动把云端当期报表 + 人工维护 + 补货参数模板 + 列设置方案拉到本机；你导入报表、维护 SKU、切换/保存参数模板或调整列设置后自动推送，同事打开网页或停留约 20 秒即自动收到更新。换浏览器 / 换电脑只需登录同一 WorkBuddy 账号。</div></div>';
   var histRows=MAINT_HIST.map(function(h,i){
     return '<tr><td>'+esc(h.ts)+'</td><td class="l">'+esc(h.act)+'</td>'
       +'<td class="num">'+fmt(Object.keys((h.snap&&h.snap.overrides)||{}).length)+'</td>'
@@ -3135,9 +3156,11 @@ function recalc(){
     var p = PARAM_MAP[r.SKU] || {}, cat = CAT_MAP[r.SKU] || {};
     var lt = p.lt!=null ? p.lt : c.lt;
     var safety = p.safety!=null ? p.safety : c.safety;
-    var box = cat.box>0 ? cat.box : (p.box!=null ? p.box : c.box);
-    var moq = cat.moq>0 ? cat.moq : (p.moq!=null ? p.moq : c.moq);
-    var boxSrc = cat.box>0 ? '商品档案' : (p.box!=null ? 'SKU 参数表' : '全局默认');
+    var uniform = c.boxMode==='uniform';
+    var box = uniform ? c.box : (cat.box>0 ? cat.box : (p.box!=null ? p.box : c.box));
+    var moq = uniform ? c.moq : (cat.moq>0 ? cat.moq : (p.moq!=null ? p.moq : c.moq));
+    var boxSrc = uniform ? '统一箱规'
+      : (cat.box>0 ? '商品档案' : (p.box!=null ? 'SKU 参数表' : '统一箱规（未维护商品箱规）'));
     var step = Math.max(box, moq);
     var d7 = num(r[s7]), dLong = num(r[sLong]);
     var daily = c.w7*(d7/7) + c.wLong*(dLong/c.win);
@@ -4175,7 +4198,7 @@ function renderGuide(){
     +'</div><div class="lg-note"><b>8 仓调拨口径：</b>当前为 <b>'+(ACTIVE.deduct?'抵扣调拨（净建议）：8 仓采购建议 = 逐仓毛建议 − 本仓接收的内配调拨量，全量抵扣 '+fmt(DEDUCT_STAT.qty)+' 件':'不抵扣（毛建议）：先按各仓独立缺口下单，调拨仅作为仓间余缺平衡参考（切到抵扣可少 '+fmt(DEDUCT_STAT.qty)+' 件）')+'</b>（顶部可切换）。源表无订单明细，暂无法真正剔除促销/大单/KA 异常订单，可用近 7 日与长周期日均偏离度 + 销量 band 跳档辅助人工复核。</div></div>';
   h+='<div class="lg-sec"><h3>二、数据清洗与参数口径</h3><div class="lg-steps">'
     +'<div class="lg-step"><div class="n">1</div><div><div class="tt">进入计算的数据</div><div class="dd">源表 11,071 行 → 只取「上下柜状态=上柜」6,629 行 → 剔除虚拟汇总仓「全国」324 行（其库存/出库与其余 70 仓之和精确相等，且「全国」不是 B 仓成员仓）= <b>6,305 行 / 324 SKU × 70 仓</b>。<b>下柜与「是否售完即止=是」的非全国行共 '+fmt(SPECIAL_RAW.length)+' 行</b>单独归入「呆滞预警」的清理清单，不进入补货计算，避免改变现有建议量；商品属性全部取自源表，无臆造。导入新快照时同样自动分流。</div></div></div>'
-    +'<div class="lg-step"><div class="n">2</div><div><div class="tt">参数来源与补货口径模板</div><div class="dd">LT='+c.lt+' 天、安全库存='+c.safety+' 天为工作台初始值（顶部改动即时重算）；箱规/MOQ=10 与每周'+esc(c.cycle)+'补货按你的口径设定。顶部「参数模板」可保存当前整套口径并一键切换（内置：默认毛建议 / 先内配后采购净建议 / 稳健保供），参数区也可收起为一行摘要。导入 SKU 参数表（<code>SKU,安全库存天数,采购提前期LT,箱规,MOQ</code>）后按 SKU 覆盖模板中的全局默认值；若「商品管理 › 商品档案」维护了箱规 / MOQ，则其优先级更高（商品档案 &gt; SKU 参数表 &gt; 全局默认）。</div></div></div>'
+    +'<div class="lg-step"><div class="n">2</div><div><div class="tt">参数来源与补货口径模板</div><div class="dd">LT='+c.lt+' 天、安全库存='+c.safety+' 天为工作台初始值（顶部改动即时重算）；箱规/MOQ=10 与每周'+esc(c.cycle)+'补货按你的口径设定。顶部「参数模板」可保存当前整套口径并一键切换（内置：默认毛建议 / 先内配后采购净建议 / 稳健保供），参数区也可收起为一行摘要。导入 SKU 参数表（<code>SKU,安全库存天数,采购提前期LT,箱规,MOQ</code>）后按 SKU 覆盖模板中的全局默认值；箱规补货可选「按商品箱规」或「统一箱规」：按商品箱规时，商品档案维护了箱规 / MOQ 则优先使用，SKU 未维护时自动按统一箱规/MOQ 取整（商品档案 &gt; SKU 参数表 &gt; 统一箱规）；选「统一箱规」时所有 SKU 均按统一箱规/MOQ 取整。</div></div></div>'
     +'<div class="lg-step"><div class="n">3</div><div><div class="tt">周转天数、可售天数与风险</div><div class="dd">风险分级基于自算可售天数（净可用供给 ÷ 日均销速）；<b>周转天数 = 现货库存 ÷ 日均销速</b>，只看在库现货支撑天数、不含在途，用于辨别「货已在仓」还是「靠在途撑着」。<b>日均销速为 0 时</b>，只有现货库存 &gt; '+c.idleFloor+' 件才判「呆滞风险」（有货不动销，进入呆滞预警）；≤ '+c.idleFloor+' 件判「低库存未动销」（没货所以不卖，不算滞销），该阈值在顶部参数区可调并随模板保存。平台「预计可售天数」仅作参考预警（负值归零、&gt;365 天封顶），不用于反推日均销速。详细算式见「公式与字段来源」及点开 SKU 后的「计算试算」。</div></div></div>'
     +'</div></div>';
   h+='<div class="lg-sec"><h3>三、按工作日流程使用</h3><div class="lg-note" style="margin-top:0"><b>六个一级模块按业务动作组织：</b>总览看盘 → 补货建议定下单量 → 内配调拨平衡 8 仓 → 库存分析查结构 → 呆滞预警清积压 → 商品管理维护主数据。<b>补货建议只保留两个页签</b>：「8仓采购决策」与「B仓送货分配」；缺货用一键筛选、B 仓成员仓分配就地展开、406 列采购单从决策页直接弹窗导出，不再在多层视角间来回切换。</div>'
@@ -4212,9 +4235,9 @@ function renderGuide(){
     +'<b>导航栏右上角 ?：</b>打开本说明弹窗。<br>'
     +'<b>导入：</b>支持 .xlsx / .csv，可直接把文件拖入页面任意位置；含 <code>SKU + RDC</code> 自动识别为纵版快照，含 <code>SKU + 本地编码/本地供应商/条形码/UPC码</code>（或 <code>条形码/UPC码 + 状态</code>）识别为商品档案 / 条形码池，其中仅 <code>本地供应商 / 本地供应商简码</code> 写入本地供应商，含 <code>SKU + 安全库存天数/采购提前期LT/箱规/MOQ</code> 识别为 SKU 参数表。仅按有值的列覆盖，不会清空其他字段。<br>'
     +'<b>商品管理批量更新：</b>工作条「下载导入模板」导出当前本地维护字段（本地编码 / UPC码 / 箱规 / MOQ / 本地供应商 / 简码 / 入仓标签策略与码 / 备注），在表格中修改后用「导入模板更新」选择该 .csv / .xlsx 批量写回；按 SKU 更新报表内已有商品，不新增 / 不删除 SKU，报表字段自动同步且本地维护按 SKU 沿用；CSV 自动识别 UTF-8 / GBK（Excel 另存中文 CSV 可直接导入），科学计数法 SKU 自动还原为标准数字串，空值与 <code>#N/A</code> 等公式错误值视为未填、不覆盖原维护；<code>UPC码(条形码)</code> 列留空表示不改动报表 V 列原码，删码请保留其余码。<br>'
-    +'<b>维护库与协同：</b>人工维护以「相对报表 V 列的增量」独立保存，传新总表只刷新只读基线、维护按 SKU 沿用并提示沿用/新增/失效条数。使用 WorkBuddy 账号登录后，<b>报表与人工维护自动双向同步</b>：导入报表或维护 SKU 自动上云，同事打开网页自动收到更新（约 20 秒轮询），换浏览器/换电脑只需登录同一账号即可恢复。所有关键操作自动留存变更历史，可一键回滚到任意版本。<br>'
+    +'<b>维护库与协同：</b>人工维护以「相对报表 V 列的增量」独立保存，传新总表只刷新只读基线、维护按 SKU 沿用并提示沿用/新增/失效条数。使用 WorkBuddy 账号登录后，<b>报表、人工维护、补货参数模板与列设置方案自动双向同步</b>：导入报表、维护 SKU、切换/保存参数模板或调整列设置均自动上云，同事打开网页自动收到更新（约 20 秒轮询），换浏览器/换电脑只需登录同一账号即可恢复。所有关键操作自动留存变更历史，可一键回滚到任意版本。<br>'
     +'<b>导出：</b>工作条右侧按当前模块提供主动作（406 列采购单 / B仓送货单 CSV / 调拨单 CSV·xlsx / 当前视图 CSV），导出均跟随当前筛选，CSV 带 BOM。<br>'
-    +'<b>参数模板：</b>参数区默认收起为一行摘要，可直接切换口径模板；点「展开」修改 11 项参数，改动即时重算，可「存为模板」或在「模板管理」中覆盖 / 删除 / 导入导出 JSON。'
+    +'<b>参数模板：</b>参数区默认收起为一行摘要，可直接切换口径模板；点「展开」修改 12 项参数（含箱规补货口径），改动即时重算，可「存为模板」或在「模板管理」中覆盖 / 删除 / 导入导出 JSON。'
     +'</div></div>';
   document.getElementById('logicBody').innerHTML=h;
 }
@@ -4374,7 +4397,7 @@ function skuCalcHtml(r){
   h+='<div class="lg-line hi"><span class="k">⑦ 生效建议补货量（'+modeNote+'；毛建议按 max(箱规 '+r._box+', MOQ '+r._moq+') = '+r._step+' 向上取整）</span><span class="v">'+fmt(eff)+' 件 · '+money(costOf(r))+'</span></div>';
   if(eff!==r._qty) h+='<div class="lg-line"><span class="k">⑦b 毛建议 → 生效量</span><span class="v">'+fmt(r._qty)+' 件 → '+fmt(eff)+' 件'+(r._isCore?'（本仓接收调拨 '+fmt(r._deduct)+' 件）':'（pooling 汇总取整后按缺口比例分配）')+'</span></div>';
   h+='<div class="lg-line'+(r._risk==='紧急缺货'||r._risk==='高缺货风险'?' warn':'')+'"><span class="k">⑧ 周转天数 / 自算可售天数与风险</span><span class="v">周转 '+fmt(Math.min(r._turn,999),1)+' 天（现货 ÷ 销速）· 可售 '+fmt(Math.min(r._days,999),1)+' 天（净供给 ÷ 销速）· '+esc(r._risk)+'（平台预计可售天数 '+fmt(r['预计可售天数'],1)+' 天，仅参考）</span></div>';
-  h+='</div><div class="lg-note">源字段核对：现货库存 '+fmt(r['现货库存'])+' ｜ 可用库存 '+fmt(r['可用库存'])+' ｜ 采购未到货 '+fmt(r['采购未到货'])+'（已计入可订购库存）｜ 已锁定 '+fmt(r['已锁定'])+' ｜ 订单预占 '+fmt(r['订单预占'])+' ｜ 不可售 '+fmt(r['不可售'])+' ｜ 采购价 '+money(price)+'。<br>计算参数来源：LT '+r._lt+' 天 / 安全库存 '+r._safety+' 天'+(custom.lt!=null||custom.safety!=null?'（SKU 参数表覆盖）':'（全局默认）')+'；箱规 '+r._box+' / MOQ '+r._moq+'（来源：'+esc(r._boxSrc||'全局默认')+'，商品档案箱规优先级高于 SKU 参数表与全局默认）。①–⑥ 为逐行计算真源，⑦ 起按当前口径（调拨抵扣 / pooling）调整，与表格「建议补货量」一致。</div></div>';
+  h+='</div><div class="lg-note">源字段核对：现货库存 '+fmt(r['现货库存'])+' ｜ 可用库存 '+fmt(r['可用库存'])+' ｜ 采购未到货 '+fmt(r['采购未到货'])+'（已计入可订购库存）｜ 已锁定 '+fmt(r['已锁定'])+' ｜ 订单预占 '+fmt(r['订单预占'])+' ｜ 不可售 '+fmt(r['不可售'])+' ｜ 采购价 '+money(price)+'。<br>计算参数来源：LT '+r._lt+' 天 / 安全库存 '+r._safety+' 天'+(custom.lt!=null||custom.safety!=null?'（SKU 参数表覆盖）':'（全局默认）')+'；箱规 '+r._box+' / MOQ '+r._moq+'（来源：'+esc(r._boxSrc||'统一箱规')+'，按商品箱规时：商品档案 &gt; SKU 参数表 &gt; 统一箱规；选统一箱规时全部按统一箱规/MOQ）。①–⑥ 为逐行计算真源，⑦ 起按当前口径（调拨抵扣 / pooling）调整，与表格「建议补货量」一致。</div></div>';
   return h;
 }
 function renderSkuCalc(ctx){
@@ -4660,14 +4683,14 @@ document.getElementById('skuModalBody').addEventListener('change',function(e){
     document.getElementById('skuCalcBox').innerHTML=skuCalcHtml(r);
   }
 });
-['cfgSource','cfgWindow','cfgW7','cfgLT','cfgSafety','cfgBox','cfgMoq','cfgCore','cfgBuffer','cfgIdleFloor','cfgCycle','cfgDeduct'].forEach(function(id){document.getElementById(id).addEventListener('input',function(){
-  SORT_KEY='';PAGE=1;recalc();
+['cfgSource','cfgWindow','cfgW7','cfgLT','cfgSafety','cfgBoxMode','cfgBox','cfgMoq','cfgCore','cfgBuffer','cfgIdleFloor','cfgCycle','cfgDeduct'].forEach(function(id){document.getElementById(id).addEventListener('input',function(){
+  SORT_KEY='';PAGE=1;recalc();syncTplUI();persistTpl();
   if(document.getElementById('logicModal').classList.contains('show')) renderLogic();
   if(document.getElementById('skuModal').classList.contains('show')&&SKU_CURRENT&&BY_SKU[SKU_CURRENT]) renderSkuDetail();
 });});
 
 document.getElementById('tplSelect').addEventListener('change',function(){useTpl(this.value);});
-document.getElementById('btnCfgToggle').onclick=function(){CFG_COLLAPSED=!CFG_COLLAPSED;syncTplUI();};
+document.getElementById('btnCfgToggle').onclick=function(){CFG_COLLAPSED=!CFG_COLLAPSED;syncTplUI();persistTpl();};
 document.getElementById('btnTplSave').onclick=function(){
   var n=TEMPLATES.filter(function(t){return !t.builtin;}).length+1;
   openTplModal('自定义口径 '+n);
@@ -4693,15 +4716,22 @@ document.getElementById('tplList').addEventListener('click',function(e){
 });
 
 /* ===== 自由字段方案 ===== */
-var FIELD_STORE='wb_field_schemes_v1', COL_STORE='wb_col_custom_v1';
+var FIELD_STORE='wb_field_schemes_v1', COL_STORE='wb_col_custom_v1', REP_FIELDS_KEY='wb_rep_fields_v1';
 function loadFieldStore(){
   try{
     var a=JSON.parse(localStorage.getItem(FIELD_STORE)||'[]'); if(Array.isArray(a)) FIELD_SCHEMES=a;
     var b=JSON.parse(localStorage.getItem(COL_STORE)||'{}'); if(b&&typeof b==='object') COL_CUSTOM=b;
+    var f=localStorage.getItem(REP_FIELDS_KEY);
+    if(['order','review','full','custom'].indexOf(f)>=0) REP_FIELDS=f;
   }catch(e){}
 }
 function persistFieldStore(){
-  try{localStorage.setItem(FIELD_STORE,JSON.stringify(FIELD_SCHEMES));localStorage.setItem(COL_STORE,JSON.stringify(COL_CUSTOM));}catch(e){}
+  try{
+    localStorage.setItem(FIELD_STORE,JSON.stringify(FIELD_SCHEMES));
+    localStorage.setItem(COL_STORE,JSON.stringify(COL_CUSTOM));
+    localStorage.setItem(REP_FIELDS_KEY,REP_FIELDS);
+  }catch(e){}
+  wbAutoPushMaint();
 }
 function catLockKey(){ return SECTION==='catalog'&&VIEW==='dup'?'UPC码':'SKU'; }
 function fieldGroupOf(k,c){
@@ -4776,7 +4806,7 @@ function openFieldModal(){
     bBasic.textContent='仅基础';
     bBasic.onclick=function(){applyFieldCols(['SKU','商品名称','品牌','三级类目','28日band']);};
     bOrder.textContent='精简';
-    bOrder.onclick=function(){REP_FIELDS='order';PAGE=1;render();renderFieldGroups();};
+    bOrder.onclick=function(){REP_FIELDS='order';PAGE=1;persistFieldStore();render();renderFieldGroups();};
     bReview.style.display=''; bFull.style.display='';
   }
   renderFieldSchemes();renderFieldGroups();
@@ -4814,7 +4844,7 @@ document.getElementById('btnFieldSaveScheme').onclick=function(){
 document.getElementById('btnFieldAll').onclick=function(){applyFieldCols(fieldCatalog(config()));};
 document.getElementById('btnFieldBasic').onclick=function(){applyFieldCols(['SKU','商品名称','品牌','三级类目','28日band']);};
 [['btnFieldPresetOrder','order'],['btnFieldPresetReview','review'],['btnFieldPresetFull','full']].forEach(function(p){
-  document.getElementById(p[0]).onclick=function(){REP_FIELDS=p[1];PAGE=1;render();renderFieldGroups();};
+  document.getElementById(p[0]).onclick=function(){REP_FIELDS=p[1];PAGE=1;persistFieldStore();render();renderFieldGroups();};
 });
 function loadBuiltinSpecial(){
   if(typeof window.WB_SPECIAL_CSV==='string' && !SPECIAL_RAW.length){
